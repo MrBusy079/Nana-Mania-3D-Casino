@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { casinoAudio } from '../../audio/casinoAudio';
 import { formatMoney } from '../../data/casinoData';
+import { CardsTable3DStage } from '../../three/TableGame3DStage';
 import type { JackpotTier } from '../../types/casino';
 
 interface Card {
@@ -280,6 +281,17 @@ export const BlackjackGame: React.FC<TableCommonProps> = ({
 
   return (
     <div className="table-felt blackjack-felt">
+      <CardsTable3DStage
+        topCards={dealer.map((c, i) => ({
+          rank: c.rank,
+          suit: c.suit,
+          hidden: phase === 'play' && i === 1,
+        }))}
+        bottomCards={(hands[activeIdx] ?? []).map((c) => ({ rank: c.rank, suit: c.suit }))}
+        feltColor="#0c5c36"
+        chipCount={Math.max(2, Math.min(10, Math.floor(bet / 50)))}
+      />
+
       <div className="felt-zone">
         <div className="zone-label">
           DEALER{' '}

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { casinoAudio } from '../../audio/casinoAudio';
 import { formatMoney } from '../../data/casinoData';
+import { RouletteWheel3DStage } from '../../three/TableGame3DStage';
 import type { TableCommonProps } from './BlackjackGame';
 
 const RED_NUMS = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
@@ -22,9 +23,9 @@ export const RouletteGame: React.FC<TableCommonProps> = ({
   const [bets, setBets] = useState<Record<string, number>>({});
   const [lastBets, setLastBets] = useState<Record<string, number>>({});
   const [spinning, setSpinning] = useState(false);
-  const [wheelAngle, setWheelAngle] = useState(0);
+  const [spinNonce, setSpinNonce] = useState(0);
   const [history, setHistory] = useState<number[]>([17, 0, 32, 8, 23]);
-  const [resultMsg, setResultMsg] = useState('Place chips on numbers or outside bets & SPIN!');
+  const [resultMsg, setResultMsg] = useState('Place chips on numbers or outside bets & SPIN the 3D Wheel!');
 
   const totalStake = Object.values(bets).reduce((a, b) => a + b, 0);
 
@@ -44,20 +45,18 @@ export const RouletteGame: React.FC<TableCommonProps> = ({
 
     setLastBets(bets);
     setSpinning(true);
+    setSpinNonce((n) => n + 1);
     casinoAudio.playLeverPull();
 
     const winIdx = Math.floor(Math.random() * WHEEL_ORDER.length);
     const winningNum = WHEEL_ORDER[winIdx];
-    const degPer = 360 / WHEEL_ORDER.length;
-    const targetRot = wheelAngle + 360 * 4 + (360 - winIdx * degPer);
-    setWheelAngle(targetRot);
 
     let ticks = 0;
     const iv = window.setInterval(() => {
       ticks++;
       casinoAudio.playWheelTick();
       if (ticks > 14) window.clearInterval(iv);
-    }, 120);
+    }, 125);
 
     window.setTimeout(() => {
       window.clearInterval(iv);
@@ -85,9 +84,9 @@ export const RouletteGame: React.FC<TableCommonProps> = ({
       if (payout > 0) {
         casinoAudio.playWin(payout >= totalStake * 10 ? 'mega' : 'big');
         if (payout >= totalStake * 10) onCelebrate();
-        setResultMsg(`🎯 Ball landed on ${colorLbl} — WON ${formatMoney(payout)}!`);
+        setResultMsg(`🎯 3D Ivory Ball dropped into ${colorLbl} — WON ${formatMoney(payout)}!`);
       } else {
-        setResultMsg(`Ball landed on ${colorLbl}. Better luck next spin!`);
+        setResultMsg(`3D Ball dropped into ${colorLbl}. House sweeps the felt.`);
       }
       setBets({});
       setSpinning(false);
@@ -96,53 +95,20 @@ export const RouletteGame: React.FC<TableCommonProps> = ({
 
   return (
     <div className="table-felt roulette-felt">
-      <div className="roulette-top-row">
-        <div className="roulette-wheel-wrap">
-          <div className="wheel-pointer small">▼</div>
-          <svg
-            viewBox="0 0 200 200"
-            className="roulette-svg"
-            style={{ transform: `rotate(${wheelAngle}deg)` }}
-          >
-            <circle cx="100" cy="100" r="95" fill="#3a1c0c" stroke="#ffd700" strokeWidth="5" />
-            {WHEEL_ORDER.map((num, idx) => {
-              const a1 = ((idx / WHEEL_ORDER.length) * 360 - 90) * (Math.PI / 180);
-              const a2 = (((idx + 1) / WHEEL_ORDER.length) * 360 - 90) * (Math.PI / 180);
-              const x1 = 100 + 88 * Math.cos(a1);
-              const y1 = 100 + 88 * Math.sin(a1);
-              const x2 = 100 + 88 * Math.cos(a2);
-              const y2 = 100 + 88 * Math.sin(a2);
-              const fill = num === 0 ? '#0d8a47' : RED_NUMS.has(num) ? '#c81d38' : '#141320';
-              return (
-                <path
-                  key={num}
-                  d={`M100,100 L${x1},${y1} A88,88 0 0,1 ${x2},${y2} Z`}
-                  fill={fill}
-                  stroke="#d4af37"
-                  strokeWidth="0.8"
-                />
-              );
-            })}
-            <circle cx="100" cy="100" r="36" fill="#241038" stroke="#ffd700" strokeWidth="3" />
-            <text x="100" y="106" textAnchor="middle" fill="#ffd700" fontSize="18" fontWeight="900">
-              {history[0]}
-            </text>
-          </svg>
-        </div>
+      <RouletteWheel3DStage spinning={spinning} winningNumber={history[0] ?? null} spinNonce={spinNonce} />
 
-        <div className="roulette-meta">
-          <div className="history-strip">
-            {history.map((n, i) => (
-              <span
-                key={i}
-                className={`r-ball ${n === 0 ? 'g' : RED_NUMS.has(n) ? 'r' : 'b'}`}
-              >
-                {n}
-              </span>
-            ))}
-          </div>
-          <div className="table-status-banner">{resultMsg}</div>
+      <div className="roulette-meta">
+        <div className="history-strip">
+          {history.map((n, i) => (
+            <span
+              key={i}
+              className={`r-ball ${n === 0 ? 'g' : RED_NUMS.has(n) ? 'r' : 'b'}`}
+            >
+              {n}
+            </span>
+          ))}
         </div>
+        <div className="table-status-banner">{resultMsg}</div>
       </div>
 
       {/* Interactive Roulette Board */}

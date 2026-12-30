@@ -2270,6 +2270,267 @@
     100% { transform: scale(1); opacity: 1; }
   }
 
+  /* ================= V3: 3D TABLE STAGES, ELEVATOR CAB, BUFFET, WAIT & SIDE GAMES ================= */
+  .hud-stat-btn.green-btn {
+    border-color: var(--neon-green);
+    box-shadow: 0 0 12px rgba(56, 255, 140, 0.22);
+  }
+
+  .stage-3d-viewport {
+    width: 100%;
+    height: 185px;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 2px solid rgba(255, 215, 0, 0.55);
+    box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.65), 0 8px 24px rgba(0, 0, 0, 0.45);
+    background: #081812;
+  }
+  .stage-3d-viewport.craps-3d,
+  .stage-3d-viewport.roulette-3d,
+  .stage-3d-viewport.wheel-3d {
+    height: 215px;
+  }
+
+  /* Curved 3D Mechanical Cylinder Slot Drums */
+  .physical-reel-window {
+    perspective: 820px;
+  }
+  .reel-drum-viewport {
+    transform: rotateX(4deg);
+    box-shadow:
+      inset 0 22px 20px -10px rgba(0, 0, 0, 0.85),
+      inset 0 -22px 20px -10px rgba(0, 0, 0, 0.85),
+      inset 2px 0 6px rgba(255, 215, 0, 0.2);
+  }
+
+  /* Interactive Walk-In Brass Elevator Cab */
+  .elevator-cab-stage {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .elevator-led-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 14px;
+    border-radius: 12px;
+    background: #0a0312;
+    border: 2px solid #ffd700;
+    font-family: monospace;
+  }
+  .led-dir { color: #ff2e93; font-weight: 900; font-size: 0.82rem; }
+  .led-num {
+    color: #ffd700;
+    font-size: 1.5rem;
+    font-weight: 900;
+    text-shadow: 0 0 12px rgba(255, 215, 0, 0.8);
+  }
+  .led-name { color: var(--neon-cyan); font-weight: 800; font-size: 0.8rem; }
+
+  .elevator-doors-frame {
+    position: relative;
+    min-height: 158px;
+    border-radius: 16px;
+    overflow: hidden;
+    border: 3px solid #d4af37;
+    box-shadow: inset 0 0 32px rgba(0, 0, 0, 0.75);
+  }
+  .elevator-interior-preview {
+    padding: 18px 16px;
+    text-align: center;
+    min-height: 158px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .elevator-interior-preview h2 { margin: 2px 0; font-size: 1.2rem; }
+  .elevator-interior-preview p { margin: 0; font-size: 0.82rem; color: var(--text-muted); }
+
+  .brass-door {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 50%;
+    background: linear-gradient(135deg, #6e4e0d 0%, #f5d36b 45%, #8c6311 100%);
+    border: 2px solid #452e04;
+    display: grid;
+    place-items: center;
+    font-weight: 900;
+    font-size: 1.4rem;
+    letter-spacing: 0.18em;
+    color: #2e1d02;
+    transition: transform 0.45s cubic-bezier(0.4, 0, 0.2, 1);
+    z-index: 4;
+  }
+  .brass-door.left { left: 0; transform: translateX(-100%); }
+  .brass-door.right { right: 0; transform: translateX(100%); }
+  .brass-door.left.closed { transform: translateX(0%); }
+  .brass-door.right.closed { transform: translateX(0%); }
+
+  .brass-button-panel {
+    padding: 12px;
+    border-radius: 16px;
+    background: linear-gradient(180deg, #2b1d06, #140c03);
+    border: 2px solid #d4af37;
+  }
+  .panel-title {
+    font-size: 0.7rem;
+    font-weight: 900;
+    letter-spacing: 0.12em;
+    color: #ffd700;
+    text-align: center;
+    margin-bottom: 10px;
+  }
+  .elevator-push-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+    gap: 8px;
+  }
+  .brass-push-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 6px 4px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+  }
+  .brass-push-btn .push-circle {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-weight: 900;
+    font-size: 0.85rem;
+    background: #1f1712;
+    border: 2px solid #594726;
+    color: #9ca3af;
+  }
+  .brass-push-btn.lit .push-circle {
+    background: radial-gradient(circle at 35% 35%, #fff0a6, #d49b1a);
+    border-color: #fff6c2;
+    color: #1c1000;
+    box-shadow: 0 0 14px rgba(255, 215, 0, 0.6);
+  }
+  .brass-push-btn.here .push-circle {
+    background: radial-gradient(circle, #00f5ff, #0284c7);
+    color: #031521;
+    box-shadow: 0 0 16px rgba(0, 245, 255, 0.85);
+  }
+  .brass-push-btn small { font-size: 0.62rem; color: var(--text-muted); font-weight: 800; }
+
+  /* Buffet & Energy */
+  .buffet-status-strip {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(56, 255, 140, 0.35);
+  }
+  .energy-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.3s ease;
+  }
+  .buffet-menu-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .buffet-item-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1.5px solid rgba(255, 215, 0, 0.25);
+    flex-wrap: wrap;
+  }
+  .buffet-icon { font-size: 2.1rem; }
+  .buffet-info { flex: 1; min-width: 180px; }
+  .buffet-cat {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.66rem;
+    font-weight: 900;
+    color: var(--neon-green);
+  }
+  .buffet-info h3 { margin: 2px 0; font-size: 0.94rem; }
+  .buffet-info p { margin: 0; font-size: 0.76rem; color: var(--text-muted); }
+  .buffet-buy-col { display: flex; gap: 6px; align-items: center; }
+
+  /* Wait for Occupied Machine */
+  .wait-open-box,
+  .wait-busy-box {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1.5px solid rgba(255, 215, 0, 0.4);
+  }
+  .wait-open-box { text-align: center; align-items: center; }
+
+  /* High-Risk Side Bonus Games */
+  .side-bonus-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .vault-ladder {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 6px;
+  }
+  .vl-rung {
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1.5px solid rgba(255, 255, 255, 0.14);
+    font-size: 0.74rem;
+    display: flex;
+    flex-direction: column;
+  }
+  .vl-rung.current {
+    border-color: var(--neon-gold);
+    background: rgba(255, 215, 0, 0.18);
+  }
+  .vl-rung.cleared {
+    border-color: var(--neon-green);
+    background: rgba(56, 255, 140, 0.12);
+  }
+  .vault-doors-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .steel-door-btn {
+    padding: 18px 8px;
+    border-radius: 16px;
+    background: linear-gradient(180deg, #33194d, #160926);
+    border: 2px solid var(--neon-gold);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .steel-door-btn:hover:not(:disabled) {
+    box-shadow: 0 0 22px rgba(255, 215, 0, 0.55);
+    transform: translateY(-2px);
+  }
+  .door-emoji { font-size: 2.2rem; }
+  .steel-door-btn strong { font-size: 0.84rem; color: var(--neon-gold); }
+  .steel-door-btn small { font-size: 0.68rem; color: var(--text-muted); display: inline-flex; align-items: center; gap: 3px; }
+
   @media (max-width: 760px) {
     .jackpot-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .char-builder-grid,
@@ -2280,5 +2541,10 @@
     .virtual-joystick { width: 98px; height: 98px; }
     .slot-pull-lever { width: 38px; }
     .lever-knob { width: 30px; height: 30px; font-size: 0.48rem; }
+    .stage-3d-viewport { height: 155px; }
+    .stage-3d-viewport.craps-3d,
+    .stage-3d-viewport.roulette-3d,
+    .stage-3d-viewport.wheel-3d { height: 175px; }
+    .hud-bottom-dock { overflow-x: auto; }
   }
 }

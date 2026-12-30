@@ -41,20 +41,20 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk ../Nana-Mania-3D-Casino-v2-Android12.apk
-          ls -lh ../Nana-Mania-3D-Casino-v2-Android12.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../Nana-Mania-3D-Casino-v3-Android12.apk
+          ls -lh ../Nana-Mania-3D-Casino-v3-Android12.apk
 
       - name: Upload Nana Mania APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Nana-Mania-3D-Casino-v2-Android12-APK
-          path: Nana-Mania-3D-Casino-v2-Android12.apk
+          name: Nana-Mania-3D-Casino-v3-Android12-APK
+          path: Nana-Mania-3D-Casino-v3-Android12.apk
 
       - name: Publish GitHub Release with Downloadable Android 12+ APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete v2.0.0 --yes 2>/dev/null || true
-          gh release create v2.0.0 Nana-Mania-3D-Casino-v2-Android12.apk \
-            --title "Nana Mania 3D Casino v2.0.0 (Android 12+ Offline APK)" \
-            --notes "v2.0.0: Real high-speed mechanical spinning slot reels & pull lever, 20 Earn-Your-Way-Up Casino Floors via Golden Elevator, roaming 3D Lobby Strangers with hot machine tips & coin-flip bonuses, live Table Dealers & Pit Bosses, Members Card tiers, lobby-only random bonuses (never mid-game), and elaborate fireworks/gold-coin Grand Celebrations! 100% offline Android 12+ (API 31–35), zero sports betting."
+          gh release delete v3.0.0 --yes 2>/dev/null || true
+          gh release create v3.0.0 Nana-Mania-3D-Casino-v3-Android12.apk \
+            --title "Nana Mania 3D Casino v3.0.0 (All-3D Edition — Android 12+ Offline APK)" \
+            --notes "v3.0.0 All-3D Edition: Big 3D shaking/rolling Craps dice with Android Shake-Phone-to-Roll (devicemotion), 3D Roulette wheel & ivory ball, 3D flipping cards & chip stacks on Blackjack/Baccarat/Poker, 3D Big Six Wheel, curved 3D mechanical slot reels, crowded 3D casino floor with seated NPCs occupying machines (watch & wait for seats!), 3D Nana's 1988 Buffet & Bar + Energy stamina system, realistic Vegas odds & cold-streak consequences, interactive walk-in Brass 20-Floor Elevator cab with sliding doors & push buttons, and high-risk 3D Side Bonus Games (Bonus Roulette & 5-Tier Vault Climb where you can win huge or $0!). 100% offline Android 12+ (API 31-35), zero sports betting."

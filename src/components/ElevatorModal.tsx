@@ -1,5 +1,5 @@
-import React from 'react';
-import { X, Lock, CheckCircle2, ArrowUpCircle } from 'lucide-react';
+import React, { useState } from 'react';
+import { X, Lock, ArrowUpCircle } from 'lucide-react';
 import { casinoAudio } from '../audio/casinoAudio';
 import { CASINO_FLOORS, formatMoney, getFloorDef } from '../data/casinoData';
 import type { PlayerSaveState } from '../types/casino';
@@ -19,41 +19,157 @@ export const ElevatorModal: React.FC<ElevatorModalProps> = ({
   onTravelToFloor,
   onClose,
 }) => {
+  const [selectedFloor, setSelectedFloor] = useState<number>(state.currentFloor);
+  const [riding, setRiding] = useState(false);
+  const [doorsClosed, setDoorsClosed] = useState(false);
+  const [ledFloor, setLedFloor] = useState(state.currentFloor);
+  const [direction, setDirection] = useState<'UP' | 'DOWN' | 'IDLE'>('IDLE');
+
   const currentDef = getFloorDef(state.currentFloor);
+  const previewDef = getFloorDef(selectedFloor);
   const hasNext = state.highestUnlockedFloor < CASINO_FLOORS.length;
   const nextDef = hasNext ? getFloorDef(state.highestUnlockedFloor + 1) : null;
 
   const pct = (val: number, req: number) =>
     req <= 0 ? 100 : Math.min(100, Math.round((val / req) * 100));
 
+  const pressRideButton = (targetFloor: number, isPromotion = false) => {
+    if (riding) return;
+    if (!isPromotion && (targetFloor < 1 || targetFloor > state.highestUnlockedFloor)) return;
+    if (!isPromotion && targetFloor === state.currentFloor) {
+      onClose();
+      return;
+    }
+
+    casinoAudio.playClick();
+    setSelectedFloor(targetFloor);
+    setRiding(true);
+    setDoorsClosed(true);
+    setDirection(targetFloor > state.currentFloor ? 'UP' : 'DOWN');
+
+    // Step LED indicator from currentFloor -> targetFloor!
+    const startF = state.currentFloor;
+    const stepDir = targetFloor > startF ? 1 : -1;
+    let cur = startF;
+
+    const iv = window.setInterval(() => {
+      if (cur === targetFloor) {
+        window.clearInterval(iv);
+        casinoAudio.playElevatorChime();
+        setDirection('IDLE');
+        setDoorsClosed(false);
+        window.setTimeout(() => {
+          setRiding(false);
+          if (isPromotion) {
+            onPromoteNext();
+          } else {
+            onTravelToFloor(targetFloor);
+          }
+          onClose();
+        }, 480);
+      } else {
+        cur += stepDir;
+        setLedFloor(cur);
+        casinoAudio.playReelTick();
+      }
+    }, Math.max(120, Math.min(280, 900 / Math.max(1, Math.abs(targetFloor - startF)))));
+  };
+
   return (
     <div className="modal-backdrop">
-      <div className="studio-modal elevator-modal">
+      <div className="studio-modal elevator-cab-modal">
         <header className="modal-head">
           <div>
-            <span className="era-pill">🛗 GOLDEN TOWER ELEVATOR • 20 FLOORS</span>
+            <span className="era-pill">🛗 INSIDE GOLDEN TOWER ELEVATOR • 20 FLOORS</span>
             <h1>
-              Currently on Floor {currentDef.floor}: {currentDef.name}
+              Floor {currentDef.floor}: {currentDef.name}
             </h1>
             <p className="cabinet-sub">
-              Earn your way upstairs one floor at a time — revisit any unlocked floor (1–{state.highestUnlockedFloor}) anytime!
+              Press any lit brass floor button (1–{state.highestUnlockedFloor}) to ride, or insert your earned promotion key upstairs!
             </p>
           </div>
-          <button type="button" className="icon-pill-btn danger" onClick={onClose}>
-            <X size={18} /> Close
+          <button type="button" className="icon-pill-btn danger" disabled={riding} onClick={onClose}>
+            <X size={18} /> Step Out
           </button>
         </header>
 
-        {/* Next Floor Promotion Gate */}
+        {/* Interactive 3D-Styled Brass Elevator Cab Window + LED Floor Counter */}
+        <div className="elevator-cab-stage">
+          <div className="elevator-led-strip">
+            <span className="led-dir">
+              {direction === 'UP' ? '▲ GOING UP' : direction === 'DOWN' ? '▼ GOING DOWN' : '● STOPPED'}
+            </span>
+            <strong className="led-num">F{String(ledFloor).padStart(2, '0')}</strong>
+            <span className="led-name">{getFloorDef(ledFloor).name}</span>
+          </div>
+
+          <div className="elevator-doors-frame">
+            <div className="elevator-interior-preview" style={{ background: previewDef.carpetPrimary }}>
+              <span className="era-pill">{previewDef.eraTag}</span>
+              <h2>{previewDef.name}</h2>
+              <p>
+                {previewDef.payoutMultiplier}x Floor Payouts • {previewDef.subtitle}
+              </p>
+              {selectedFloor !== state.currentFloor && selectedFloor <= state.highestUnlockedFloor && !riding && (
+                <button
+                  type="button"
+                  className="btn-gold-lg"
+                  onClick={() => pressRideButton(selectedFloor, false)}
+                >
+                  🛗 CLOSE DOORS &amp; RIDE TO FLOOR {selectedFloor}!
+                </button>
+              )}
+            </div>
+            <div className={`brass-door left ${doorsClosed ? 'closed' : ''}`}>
+              <span>NANA</span>
+            </div>
+            <div className={`brass-door right ${doorsClosed ? 'closed' : ''}`}>
+              <span>MANIA</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Interactive Brass 1–20 Push-Button Wall Panel */}
+        <div className="brass-button-panel">
+          <div className="panel-title">PRESS FLOOR BUTTON (1–20) — EARN YOUR WAY UP!</div>
+          <div className="elevator-push-grid">
+            {CASINO_FLOORS.map((fl) => {
+              const unlocked = fl.floor <= state.highestUnlockedFloor;
+              const isSelected = fl.floor === selectedFloor;
+              const isHere = fl.floor === state.currentFloor;
+              return (
+                <button
+                  key={fl.floor}
+                  type="button"
+                  disabled={!unlocked || riding}
+                  className={`brass-push-btn ${unlocked ? 'lit' : 'locked'} ${
+                    isSelected ? 'selected' : ''
+                  } ${isHere ? 'here' : ''}`}
+                  onClick={() => {
+                    casinoAudio.playChip();
+                    setSelectedFloor(fl.floor);
+                    if (fl.floor !== state.currentFloor) {
+                      pressRideButton(fl.floor, false);
+                    }
+                  }}
+                >
+                  <span className="push-circle">{unlocked ? fl.floor : <Lock size={12} />}</span>
+                  <small>{fl.payoutMultiplier}x</small>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Earn-Your-Way-Up Next Floor Keycard Promotion Gate */}
         {nextDef ? (
           <section className={`promotion-gate-card ${isNextFloorReady ? 'ready' : ''}`}>
             <div className="promo-head">
               <div>
-                <span className="era-pill">NEXT FLOOR TO EARN: FLOOR {nextDef.floor}</span>
+                <span className="era-pill">KEYCARD PROMOTION GATE: FLOOR {nextDef.floor}</span>
                 <h2>
-                  {nextDef.name} ({nextDef.payoutMultiplier}x Floor Payouts!)
+                  {nextDef.name} ({nextDef.payoutMultiplier}x Payouts)
                 </h2>
-                <p className="muted">{nextDef.subtitle}</p>
               </div>
               <div className="promo-bonus-badge">
                 <small>PROMOTION BONUS</small>
@@ -64,7 +180,7 @@ export const ElevatorModal: React.FC<ElevatorModalProps> = ({
             <div className="promo-req-grid">
               <div className="promo-req">
                 <div className="req-lbl">
-                  <span>Casino Level</span>
+                  <span>Level</span>
                   <strong>
                     {state.level} / {nextDef.minLevelReq}
                   </strong>
@@ -76,10 +192,9 @@ export const ElevatorModal: React.FC<ElevatorModalProps> = ({
                   />
                 </div>
               </div>
-
               <div className="promo-req">
                 <div className="req-lbl">
-                  <span>Lifetime Wagered</span>
+                  <span>Wagered</span>
                   <strong>
                     {formatMoney(state.totalWagered)} / {formatMoney(nextDef.minWageredReq)}
                   </strong>
@@ -91,10 +206,9 @@ export const ElevatorModal: React.FC<ElevatorModalProps> = ({
                   />
                 </div>
               </div>
-
               <div className="promo-req">
                 <div className="req-lbl">
-                  <span>Lifetime Won</span>
+                  <span>Won</span>
                   <strong>
                     {formatMoney(state.totalWon)} / {formatMoney(nextDef.minWinsReq)}
                   </strong>
@@ -112,71 +226,22 @@ export const ElevatorModal: React.FC<ElevatorModalProps> = ({
               <button
                 type="button"
                 className="btn-gold-lg"
-                onClick={() => {
-                  casinoAudio.playElevatorChime();
-                  onPromoteNext();
-                  onClose();
-                }}
+                disabled={riding}
+                onClick={() => pressRideButton(nextDef.floor, true)}
               >
-                <ArrowUpCircle size={20} /> UNLOCK &amp; RIDE UP TO FLOOR {nextDef.floor}! (+
-                {formatMoney(nextDef.promotionBonus)})
+                <ArrowUpCircle size={20} /> SWIPE KEYCARD &amp; RIDE UP TO FLOOR {nextDef.floor}!
               </button>
             ) : (
               <div className="locked-gate-note">
-                <Lock size={15} /> Keep playing slots, table games &amp; lobby bonuses to earn your Floor {nextDef.floor} key!
+                <Lock size={15} /> Earn the milestones above to unlock Floor {nextDef.floor} — you can always revisit unlocked floors below!
               </div>
             )}
           </section>
         ) : (
           <div className="promotion-gate-card ready">
-            <h2>👑 SUMMIT CONQUERED — ALL 20 FLOORS UNLOCKED!</h2>
-            <p className="muted">
-              You have mastered the entire Nana Mania Tower! Ride freely to any floor 1–20 anytime.
-            </p>
+            <h2>👑 ALL 20 FLOORS UNLOCKED! RIDE FREELY TO ANY FLOOR!</h2>
           </div>
         )}
-
-        {/* 20-Floor Brass Elevator Button Panel (Top Floor 20 down to Floor 1) */}
-        <div className="elevator-floor-grid">
-          {[...CASINO_FLOORS].reverse().map((fl) => {
-            const unlocked = fl.floor <= state.highestUnlockedFloor;
-            const isHere = fl.floor === state.currentFloor;
-            return (
-              <button
-                key={fl.floor}
-                type="button"
-                disabled={!unlocked}
-                className={`elevator-btn ${isHere ? 'here' : ''} ${unlocked ? 'unlocked' : 'locked'}`}
-                style={
-                  unlocked
-                    ? { borderColor: isHere ? '#ffd700' : fl.neonPrimary }
-                    : undefined
-                }
-                onClick={() => {
-                  if (!unlocked) return;
-                  casinoAudio.playElevatorChime();
-                  onTravelToFloor(fl.floor);
-                  onClose();
-                }}
-              >
-                <div className="eb-top">
-                  <span className="eb-num">F{fl.floor}</span>
-                  {isHere ? (
-                    <span className="eb-tag here">HERE</span>
-                  ) : unlocked ? (
-                    <CheckCircle2 size={15} color="#38ff8c" />
-                  ) : (
-                    <Lock size={14} color="#9ca3af" />
-                  )}
-                </div>
-                <strong>{fl.name}</strong>
-                <small>
-                  {fl.payoutMultiplier}x Payouts • Lvl {fl.minLevelReq}+
-                </small>
-              </button>
-            );
-          })}
-        </div>
       </div>
     </div>
   );

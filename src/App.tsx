@@ -4,23 +4,28 @@ import {
   Building2,
   Compass,
   CreditCard,
+  Flame,
   Grid,
   Settings,
   Sparkles,
   User,
+  UtensilsCrossed,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { casinoAudio } from './audio/casinoAudio';
+import { BuffetModal } from './components/BuffetModal';
 import { CasinoCardModal } from './components/CasinoCardModal';
 import { CharacterBuilderModal } from './components/CharacterBuilderModal';
 import { DrawingEventModal, DrawingsAndSettingsModal } from './components/DrawingEventModal';
 import { ElevatorModal } from './components/ElevatorModal';
 import { GrandCelebrationOverlay, RandomLobbyBonusModal } from './components/GrandCelebrationOverlay';
 import { LobbyNpcModal } from './components/LobbyNpcModal';
+import { SideBonusGamesModal } from './components/SideBonusGamesModal';
 import { SlotMachineModal } from './components/SlotMachineModal';
 import { TableGameModal } from './components/TableGameModal';
 import { UnlockBoardsModal } from './components/UnlockBoardsModal';
+import { WaitMachineModal } from './components/WaitMachineModal';
 import {
   LOBBY_NPCS,
   SLOT_MACHINES,
@@ -37,10 +42,17 @@ import type { ActiveInteraction } from './types/casino';
 
 export function App() {
   const [interaction, setInteraction] = useState<ActiveInteraction>({ kind: 'none' });
-  const isInActiveGame = interaction.kind === 'slot' || interaction.kind === 'table';
+  const isInActiveGame =
+    interaction.kind === 'slot' ||
+    interaction.kind === 'table' ||
+    interaction.kind === 'side_bonus';
+  const activeSlotId = interaction.kind === 'slot' ? interaction.machineId : null;
 
   const {
     state,
+    occupiedSlots,
+    nudgeOccupiedSlot,
+    buyBuffetItem,
     toasts,
     activeDrawing,
     setActiveDrawing,
@@ -69,7 +81,7 @@ export function App() {
     resetProgress,
     pushToast,
     claimableTileCount,
-  } = useCasinoState(isInActiveGame);
+  } = useCasinoState(isInActiveGame, activeSlotId);
 
   const [nearby, setNearby] = useState<FloorInteractTarget | null>(null);
   const [walkToId, setWalkToId] = useState<string | null>(null);
@@ -96,6 +108,18 @@ export function App() {
         setInteraction({ kind: 'elevator' });
         return;
       }
+      if (target.kind === 'buffet') {
+        casinoAudio.playClick();
+        setWalkToId(null);
+        setInteraction({ kind: 'buffet' });
+        return;
+      }
+      if (target.kind === 'side_bonus') {
+        casinoAudio.playChip();
+        setWalkToId(null);
+        setInteraction({ kind: 'side_bonus' });
+        return;
+      }
       if (target.kind === 'npc') {
         casinoAudio.playClick();
         setWalkToId(null);
@@ -117,6 +141,14 @@ export function App() {
         return;
       }
 
+      // Real casino queue! If another 3D gambler is sitting at this slot machine, watch & wait!
+      if (target.kind === 'slot' && occupiedSlots[target.id]) {
+        casinoAudio.playClick();
+        setWalkToId(null);
+        setInteraction({ kind: 'wait_slot', machineId: target.id });
+        return;
+      }
+
       casinoAudio.playChip();
       setWalkToId(null);
       if (target.kind === 'slot') {
@@ -125,7 +157,7 @@ export function App() {
         setInteraction({ kind: 'table', tableId: target.id });
       }
     },
-    [state.level, hasVipPass, pushToast]
+    [state.level, hasVipPass, occupiedSlots, pushToast]
   );
 
   const seatedTargetId =
@@ -138,6 +170,14 @@ export function App() {
   const activeSlot = useMemo(
     () =>
       interaction.kind === 'slot'
+        ? SLOT_MACHINES.find((m) => m.id === interaction.machineId) ?? null
+        : null,
+    [interaction]
+  );
+
+  const waitingSlot = useMemo(
+    () =>
+      interaction.kind === 'wait_slot'
         ? SLOT_MACHINES.find((m) => m.id === interaction.machineId) ?? null
         : null,
     [interaction]
@@ -168,10 +208,12 @@ export function App() {
 
   return (
     <div className="casino-app" onPointerDown={() => casinoAudio.unlock()}>
-      {/* Fullscreen Walkable 20-Floor 1980s/90s 3D Casino Lobby */}
+      {/* Fullscreen Walkable Crowded 20-Floor 3D Casino Lobby */}
       <CasinoFloor3D
         character={state.character}
         currentFloorDef={floorDef}
+        occupiedSlots={occupiedSlots}
+        playerEnergy={state.energy}
         hotGameId={state.hotGameId}
         playerLevel={state.level}
         hasVipPass={hasVipPass}
@@ -205,11 +247,23 @@ export function App() {
               setInteraction({ kind: 'elevator' });
             }}
           >
-            <small>
-              🛗 TOWER FLOOR ({floorDef.payoutMultiplier}x)
-            </small>
+            <small>🛗 FLOOR ({floorDef.payoutMultiplier}x)</small>
             <strong>
-              FLOOR {state.currentFloor}/20 {isNextFloorReady ? '⬆️ UP!' : ''}
+              F{state.currentFloor}/20 {isNextFloorReady ? '⬆️' : ''}
+            </strong>
+          </button>
+
+          <button
+            type="button"
+            className={`hud-stat-btn ${state.energy <= 20 ? 'pink promo-pulse' : 'green-btn'}`}
+            onClick={() => {
+              casinoAudio.playClick();
+              setInteraction({ kind: 'buffet' });
+            }}
+          >
+            <small>⚡ ENERGY • 🍽️ BUFFET</small>
+            <strong className={state.energy <= 20 ? 'pink-txt' : 'green-txt'}>
+              {state.energy}%{state.lossStreak >= 3 ? ' 🥶' : ''}
             </strong>
           </button>
 
@@ -245,7 +299,7 @@ export function App() {
               setInteraction({ kind: 'drawings' });
             }}
           >
-            <small>🔔 3AM CLOCK • 🎟️ {state.drawingTickets}</small>
+            <small>🔔 3AM • 🎟️ {state.drawingTickets}</small>
             <strong>{formatClock(state.casinoClockMinutes)}</strong>
           </button>
         </div>
@@ -287,7 +341,13 @@ export function App() {
                 {nearby.kind === 'npc'
                   ? `💬 TALK TO ${nearby.name}`
                   : nearby.kind === 'elevator'
-                  ? '🛗 ENTER GOLDEN ELEVATOR (20 FLOORS)'
+                  ? '🛗 STEP INTO GOLDEN ELEVATOR (20 FLOORS)'
+                  : nearby.kind === 'buffet'
+                  ? "🍽️ ENTER NANA'S 1988 BUFFET & BAR"
+                  : nearby.kind === 'side_bonus'
+                  ? '🎡 PLAY HIGH-RISK 3D SIDE BONUS GAMES'
+                  : nearby.kind === 'slot' && occupiedSlots[nearby.id]
+                  ? `⏳ OCCUPIED — WATCH & WAIT: ${nearby.name}`
                   : `SIT & PLAY: ${nearby.name}`}
               </strong>
               <small>{nearby.subtitle}</small>
@@ -296,10 +356,10 @@ export function App() {
         </div>
       )}
 
-      {/* Subtle Walk Hint */}
+      {/* Walk Hint */}
       {interaction.kind === 'none' && !nearby && !showFloorDir && (
         <div className="walk-hint-pill">
-          🕹️ Walk to slots, live dealer tables, 💬 lobby strangers for hot tips, or the 🛗 Golden Elevator!
+          🕹️ Weave through the crowded 3D floor! Check ⏳ occupied slots, 🍽️ Buffet, 🎡 Side Games &amp; 🛗 Elevator!
         </div>
       )}
 
@@ -307,25 +367,28 @@ export function App() {
       {showFloorDir && interaction.kind === 'none' && (
         <aside className="floor-directory-drawer" aria-label="Casino Floor Directory">
           <div className="dir-section">
-            <h3>🎰 SLOT MACHINES (1 LINE → 100 LINES)</h3>
+            <h3>🎰 SLOT MACHINES (1 LINE → 100 LINES • LIVE OCCUPANCY)</h3>
             <div className="dir-grid">
               {SLOT_MACHINES.map((m) => {
                 const locked = state.level < m.unlockLevel && !(m.vipOnly && hasVipPass);
                 const isHot = state.hotGameId === m.id && state.hotGameSpinsLeft > 0;
+                const occ = occupiedSlots[m.id];
                 return (
                   <button
                     key={m.id}
                     type="button"
                     className={`dir-item ${locked ? 'locked' : ''}`}
-                    style={{ borderColor: isHot ? '#ffd700' : m.neonPrimary }}
+                    style={{ borderColor: occ ? '#ff9e2c' : isHot ? '#ffd700' : m.neonPrimary }}
                     onClick={() => requestWalkTo(m.id)}
                   >
                     <strong>
-                      {isHot ? '🔥 ' : locked ? '🔒 ' : ''}
+                      {occ ? '⏳ ' : isHot ? '🔥 ' : locked ? '🔒 ' : ''}
                       {m.name}
                     </strong>
                     <small>
-                      {m.maxLines} Line{m.maxLines > 1 ? 's' : ''} • {m.volatility}
+                      {occ
+                        ? `Occupied by ${occ.npcName} (${occ.spinsRemaining} spins)`
+                        : `${m.maxLines} Line${m.maxLines > 1 ? 's' : ''} • ${m.volatility}`}
                     </small>
                   </button>
                 );
@@ -334,7 +397,7 @@ export function App() {
           </div>
 
           <div className="dir-section">
-            <h3>🃏 CLASSIC TABLES (LIVE DEALERS &amp; PIT BOSSES — NO SPORTS BETTING)</h3>
+            <h3>🃏 3D CLASSIC TABLES (3D DICE, 3D ROULETTE, 3D CARDS • NO SPORTS BETTING)</h3>
             <div className="dir-grid">
               {TABLE_GAMES.map((t) => {
                 const locked = state.level < t.unlockLevel && !hasVipPass;
@@ -358,8 +421,26 @@ export function App() {
           </div>
 
           <div className="dir-section">
-            <h3>💬 LOBBY STRANGERS &amp; 🛗 ELEVATOR</h3>
+            <h3>🍽️ BUFFET, 🎡 SIDE GAMES, 🛗 ELEVATOR &amp; 💬 STRANGERS</h3>
             <div className="dir-grid">
+              <button
+                type="button"
+                className="dir-item"
+                style={{ borderColor: '#38ff8c' }}
+                onClick={() => requestWalkTo('nana_buffet')}
+              >
+                <strong>🍽️ Nana&apos;s 1988 Buffet &amp; Bar</strong>
+                <small>Restore ⚡ Energy ({state.energy}%) &amp; Clear Tilt</small>
+              </button>
+              <button
+                type="button"
+                className="dir-item"
+                style={{ borderColor: '#ff2e93' }}
+                onClick={() => requestWalkTo('side_bonus_kiosk')}
+              >
+                <strong>🎡 High-Risk Side Bonus Games</strong>
+                <small>3D Bonus Roulette &amp; 5-Tier Vault (Win Big or $0!)</small>
+              </button>
               <button
                 type="button"
                 className="dir-item"
@@ -367,7 +448,7 @@ export function App() {
                 onClick={() => requestWalkTo('golden_elevator')}
               >
                 <strong>🛗 Golden Tower Elevator</strong>
-                <small>Floor {state.currentFloor}/20 • Earn Your Way Up!</small>
+                <small>Step Inside • Floor {state.currentFloor}/20</small>
               </button>
               {LOBBY_NPCS.map((n) => (
                 <button
@@ -399,7 +480,7 @@ export function App() {
               setShowFloorDir((v) => !v);
             }}
           >
-            <Compass size={18} />
+            <Compass size={17} />
             <span>Floor Map</span>
           </button>
 
@@ -411,9 +492,33 @@ export function App() {
               setInteraction({ kind: 'elevator' });
             }}
           >
-            <Building2 size={18} />
+            <Building2 size={17} />
             <span>Floor {state.currentFloor}</span>
             {isNextFloorReady && <span className="notif-dot">UP</span>}
+          </button>
+
+          <button
+            type="button"
+            className={`dock-btn ${state.energy <= 20 ? 'pink' : ''}`}
+            onClick={() => {
+              casinoAudio.playClick();
+              setInteraction({ kind: 'buffet' });
+            }}
+          >
+            <UtensilsCrossed size={17} />
+            <span>Buffet</span>
+          </button>
+
+          <button
+            type="button"
+            className="dock-btn pink"
+            onClick={() => {
+              casinoAudio.playChip();
+              setInteraction({ kind: 'side_bonus' });
+            }}
+          >
+            <Flame size={17} />
+            <span>Side Games</span>
           </button>
 
           <button
@@ -424,7 +529,7 @@ export function App() {
               setInteraction({ kind: 'character' });
             }}
           >
-            <User size={18} />
+            <User size={17} />
             <span>3D Avatar</span>
           </button>
 
@@ -436,8 +541,8 @@ export function App() {
               setInteraction({ kind: 'card' });
             }}
           >
-            <CreditCard size={18} />
-            <span>{tier.name.split(' ')[0]} Card</span>
+            <CreditCard size={17} />
+            <span>Card</span>
           </button>
 
           <button
@@ -448,21 +553,21 @@ export function App() {
               setInteraction({ kind: 'boards' });
             }}
           >
-            <Grid size={18} />
+            <Grid size={17} />
             <span>Boards</span>
             {claimableTileCount > 0 && <span className="notif-dot">{claimableTileCount}</span>}
           </button>
 
           <button
             type="button"
-            className="dock-btn pink"
+            className="dock-btn"
             onClick={() => {
               casinoAudio.playClick();
               setInteraction({ kind: 'drawings' });
             }}
           >
-            <Bell size={18} />
-            <span>3AM Bell</span>
+            <Bell size={17} />
+            <span>3AM</span>
           </button>
         </nav>
       )}
@@ -480,7 +585,18 @@ export function App() {
         />
       )}
 
-      {/* Active Classic Casino Table (with Live Dealer & Pit Boss!) */}
+      {/* Watch & Wait Behind Occupied Slot Machine */}
+      {waitingSlot && (
+        <WaitMachineModal
+          machine={waitingSlot}
+          occupant={occupiedSlots[waitingSlot.id] ?? null}
+          onNudge={() => nudgeOccupiedSlot(waitingSlot.id)}
+          onSitNow={() => setInteraction({ kind: 'slot', machineId: waitingSlot.id })}
+          onClose={() => setInteraction({ kind: 'none' })}
+        />
+      )}
+
+      {/* Active 3D Classic Casino Table */}
       {activeTable && (
         <TableGameModal
           table={activeTable}
@@ -494,7 +610,27 @@ export function App() {
         />
       )}
 
-      {/* 20-Floor Golden Tower Elevator */}
+      {/* Nana's 1988 Vegas Buffet & Bar */}
+      {interaction.kind === 'buffet' && (
+        <BuffetModal
+          state={state}
+          onBuyItem={buyBuffetItem}
+          onClose={() => setInteraction({ kind: 'none' })}
+        />
+      )}
+
+      {/* High-Risk 3D Side Bonus Games (Bonus Roulette & 5-Tier Vault) */}
+      {interaction.kind === 'side_bonus' && (
+        <SideBonusGamesModal
+          state={state}
+          onPlaceWager={placeWager}
+          onRecordPayout={recordPayout}
+          onGrandCelebration={launchCelebration}
+          onClose={() => setInteraction({ kind: 'none' })}
+        />
+      )}
+
+      {/* Interactive Walk-In Brass 20-Floor Elevator Cab */}
       {interaction.kind === 'elevator' && (
         <ElevatorModal
           state={state}
@@ -561,7 +697,7 @@ export function App() {
         />
       )}
 
-      {/* Live 3:00 AM / Hot-Seat Floor Drawing Bell Modal (Lobby-safe!) */}
+      {/* Live 3:00 AM / Hot-Seat Floor Drawing Bell Modal */}
       {activeDrawing && (
         <DrawingEventModal
           drawing={activeDrawing}
@@ -594,7 +730,7 @@ export function App() {
         />
       )}
 
-      {/* BIG ELABORATE FULLSCREEN CELEBRATION (Fireworks, Gold Coins, Confetti, Spotlights!) */}
+      {/* BIG ELABORATE FULLSCREEN CELEBRATION */}
       {celebration && (
         <GrandCelebrationOverlay
           payload={celebration}

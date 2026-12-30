@@ -78,27 +78,27 @@ const VaultPickBoard: React.FC<{
 }> = ({ baseBet, jackpots, boostMult, onComplete }) => {
   const tiles = useMemo(() => {
     const pool = [
+      { label: '💀 EMPTY $0', kind: 'bust', val: 0 },
+      { label: '💀 EMPTY $0', kind: 'bust', val: 0 },
+      { label: '💀 WHAMMY', kind: 'bust', val: 0 },
+      { label: '3x', kind: 'cash', val: 3 },
       { label: '5x', kind: 'cash', val: 5 },
       { label: '8x', kind: 'cash', val: 8 },
       { label: '10x', kind: 'cash', val: 10 },
-      { label: '12x', kind: 'cash', val: 12 },
       { label: '15x', kind: 'cash', val: 15 },
-      { label: '20x', kind: 'cash', val: 20 },
-      { label: '30x', kind: 'cash', val: 30 },
-      { label: '50x', kind: 'cash', val: 50 },
-      { label: '+2 PICKS', kind: 'picks', val: 2 },
+      { label: '25x', kind: 'cash', val: 25 },
       { label: '+2 PICKS', kind: 'picks', val: 2 },
       { label: '2x MULT', kind: 'mult', val: 2 },
       { label: 'MINI JP', kind: 'jp', tier: 'mini' as JackpotTier, val: 0 },
       { label: 'MINOR JP', kind: 'jp', tier: 'minor' as JackpotTier, val: 0 },
       { label: 'MAJOR JP', kind: 'jp', tier: 'major' as JackpotTier, val: 0 },
-      { label: '75x NANA', kind: 'cash', val: 75 },
+      { label: '50x NANA', kind: 'cash', val: 50 },
     ];
     return pool.sort(() => Math.random() - 0.5);
   }, []);
 
   const [revealed, setRevealed] = useState<number[]>([]);
-  const [picksLeft, setPicksLeft] = useState(5);
+  const [picksLeft, setPicksLeft] = useState(4);
   const [cashTotal, setCashTotal] = useState(0);
   const [multiplier, setMultiplier] = useState(1);
   const [wonJp, setWonJp] = useState<JackpotTier | undefined>(undefined);
@@ -108,7 +108,10 @@ const VaultPickBoard: React.FC<{
     const tile = tiles[idx];
     setRevealed((r) => [...r, idx]);
 
-    if (tile.kind === 'cash') {
+    if (tile.kind === 'bust') {
+      casinoAudio.playPitBossAlert();
+      setPicksLeft((p) => p - 1);
+    } else if (tile.kind === 'cash') {
       casinoAudio.playWin('small');
       setCashTotal((c) => c + Math.floor(baseBet * tile.val));
       setPicksLeft((p) => p - 1);
@@ -176,26 +179,26 @@ const VaultPickBoard: React.FC<{
           className="btn-gold-lg"
           onClick={() => onComplete(finalWin, wonJp)}
         >
-          COLLECT {formatMoney(finalWin)}!
+          {finalWin > 0 ? `COLLECT ${formatMoney(finalWin)}!` : 'EMPTY VAULTS ($0) — BACK TO MACHINE'}
         </button>
       )}
     </div>
   );
 };
 
-// 2. MEGA MULTIPLIER & JACKPOT WHEEL (3 Spins!)
+// 2. MEGA MULTIPLIER & JACKPOT WHEEL (Includes 💀 0x HOUSE wedges!)
 const WHEEL_WEDGES = [
-  { label: '10x', mult: 10, color: '#2b1055' },
-  { label: '25x', mult: 25, color: '#ff2e88' },
+  { label: '💀 0x', mult: 0, color: '#141320' },
+  { label: '15x', mult: 15, color: '#ff2e88' },
   { label: 'MINI JP', jp: 'mini' as JackpotTier, color: '#00a8cc' },
-  { label: '15x', mult: 15, color: '#4c147a' },
-  { label: '40x', mult: 40, color: '#d97706' },
+  { label: '💀 0x', mult: 0, color: '#141320' },
+  { label: '25x', mult: 25, color: '#d97706' },
   { label: 'MINOR JP', jp: 'minor' as JackpotTier, color: '#10b981' },
-  { label: '20x', mult: 20, color: '#2b1055' },
-  { label: '75x', mult: 75, color: '#db2777' },
+  { label: '💀 0x', mult: 0, color: '#141320' },
+  { label: '50x', mult: 50, color: '#db2777' },
   { label: 'MAJOR JP', jp: 'major' as JackpotTier, color: '#f59e0b' },
-  { label: '30x', mult: 30, color: '#3b0764' },
-  { label: '100x', mult: 100, color: '#ec4899' },
+  { label: '10x', mult: 10, color: '#3b0764' },
+  { label: '75x', mult: 75, color: '#ec4899' },
   { label: 'MEGA JP', jp: 'mega' as JackpotTier, color: '#ffd700' },
 ];
 

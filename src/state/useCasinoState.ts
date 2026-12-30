@@ -4,6 +4,7 @@ import {
   CASINO_FLOORS,
   CASINO_GUEST_NAMES,
   CASINO_PERKS,
+  SLOT_MACHINES,
   UNLOCK_TILES,
   createInitialSaveState,
   formatClock,
@@ -13,10 +14,12 @@ import {
 } from '../data/casinoData';
 import type {
   ActiveDrawingModal,
+  BuffetItemDef,
   CasinoSettings,
   CelebrationPayload,
   CharacterConfig,
   JackpotTier,
+  OccupiedSlotInfo,
   PlayerSaveState,
   QueuedRandomBonus,
 } from '../types/casino';
@@ -30,6 +33,48 @@ export interface ToastNotice {
   accent: 'gold' | 'pink' | 'cyan' | 'green';
 }
 
+const NPC_PALETTES = [
+  { emoji: '🕶️', outfit: '#ff2e93', hair: '#1b1411', skin: '#d99b72' },
+  { emoji: '💃', outfit: '#00a8cc', hair: '#f2d36b', skin: '#f5d0b5' },
+  { emoji: '🕺', outfit: '#8b2be2', hair: '#4a2b17', skin: '#8c5534' },
+  { emoji: '🎩', outfit: '#d97706', hair: '#e8e8f0', skin: '#e4b28d' },
+  { emoji: '💎', outfit: '#10b981', hair: '#b82525', skin: '#b97a52' },
+];
+
+const NPC_SPIN_CHATTER = [
+  '“Come on baby, show me triple sevens…”',
+  '“Ugh, dead spin! Putting another twenty in.”',
+  '“Ooh, two scatters! This machine is teasing me!”',
+  '“Hit a little line pay — staying for a few more pulls!”',
+  '“Almost out of credits on this one…”',
+  '“Just a couple more spins and I’m heading to the buffet!”',
+];
+
+function createOccupiedEntry(machineId: string): OccupiedSlotInfo {
+  const pal = NPC_PALETTES[Math.floor(Math.random() * NPC_PALETTES.length)];
+  const name = CASINO_GUEST_NAMES[Math.floor(Math.random() * CASINO_GUEST_NAMES.length)];
+  return {
+    machineId,
+    npcName: name,
+    npcEmoji: pal.emoji,
+    spinsRemaining: 3 + Math.floor(Math.random() * 6), // 3–8 spins
+    lastActionText: '“Just sat down — warming up the reels!”',
+    outfitColor: pal.outfit,
+    hairColor: pal.hair,
+    skinTone: pal.skin,
+  };
+}
+
+function createInitialOccupancy(): Record<string, OccupiedSlotInfo> {
+  // Occupy 3 popular machines right away so the floor feels realistically busy!
+  const picks = ['miami-vice-20', 'midnight-disco-40', 'dragon-dynasty-50'];
+  const map: Record<string, OccupiedSlotInfo> = {};
+  picks.forEach((id) => {
+    map[id] = createOccupiedEntry(id);
+  });
+  return map;
+}
+
 function loadSavedState(): PlayerSaveState {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
@@ -39,7 +84,11 @@ function loadSavedState(): PlayerSaveState {
     return {
       ...base,
       ...parsed,
-      version: 2,
+      version: 3,
+      energy: typeof parsed.energy === 'number' ? parsed.energy : 100,
+      maxEnergy: 100,
+      lossStreak: parsed.lossStreak ?? 0,
+      bailoutCooldownUntil: parsed.bailoutCooldownUntil ?? 0,
       currentFloor: parsed.currentFloor ?? 1,
       highestUnlockedFloor: parsed.highestUnlockedFloor ?? 1,
       hotGameId: parsed.hotGameId ?? null,
@@ -62,8 +111,11 @@ function loadSavedState(): PlayerSaveState {
   }
 }
 
-export function useCasinoState(isInActiveGame: boolean) {
+export function useCasinoState(isInActiveGame: boolean, activeSlotId: string | null) {
   const [state, setState] = useState<PlayerSaveState>(loadSavedState);
+  const [occupiedSlots, setOccupiedSlots] = useState<Record<string, OccupiedSlotInfo>>(
+    createInitialOccupancy
+  );
   const [activeDrawing, setActiveDrawing] = useState<ActiveDrawingModal | null>(null);
   const [queuedDrawing, setQueuedDrawing] = useState<ActiveDrawingModal | null>(null);
   const [activeRandomBonus, setActiveRandomBonus] = useState<QueuedRandomBonus | null>(null);
@@ -75,6 +127,8 @@ export function useCasinoState(isInActiveGame: boolean) {
   stateRef.current = state;
   const inGameRef = useRef(isInActiveGame);
   inGameRef.current = isInActiveGame;
+  const activeSlotRef = useRef(activeSlotId);
+  activeSlotRef.current = activeSlotId;
 
   const pushToast = useCallback(
     (title: string, detail: string, accent: ToastNotice['accent'] = 'gold') => {
@@ -91,13 +145,11 @@ export function useCasinoState(isInActiveGame: boolean) {
     setCelebration({ ...payload, id: `cel-${Date.now()}-${Math.random()}` });
   }, []);
 
-  // Sync audio preferences
   useEffect(() => {
     casinoAudio.setEnabled(state.settings.soundEnabled);
     casinoAudio.setAmbience(state.settings.ambienceEnabled);
   }, [state.settings.soundEnabled, state.settings.ambienceEnabled]);
 
-  // Persistent auto-save to localStorage
   useEffect(() => {
     try {
       const toSave = { ...state, lastSavedAt: Date.now() };
@@ -107,7 +159,65 @@ export function useCasinoState(isInActiveGame: boolean) {
     }
   }, [state]);
 
-  // Build a Drawing Event — ONLY pop immediately if NOT in the middle of a game; otherwise queue for lobby!
+  // Simulate busy live casino crowd occupying & vacating slot machines every 3.2 seconds!
+  useEffect(() => {
+    const iv = window.setInterval(() => {
+      setOccupiedSlots((prev) => {
+        const next: Record<string, OccupiedSlotInfo> = {};
+        for (const [mId, info] of Object.entries(prev)) {
+          if (mId === activeSlotRef.current) continue; // never sit on player's active seat
+          const rem = info.spinsRemaining - 1;
+          if (rem > 0) {
+            next[mId] = {
+              ...info,
+              spinsRemaining: rem,
+              lastActionText:
+                rem === 1
+                  ? '“Last spin on this machine — almost done!”'
+                  : NPC_SPIN_CHATTER[Math.floor(Math.random() * NPC_SPIN_CHATTER.length)],
+            };
+          }
+        }
+        // Maintain 3–4 occupied machines on the busy floor
+        const keys = Object.keys(next);
+        if (keys.length < 3) {
+          const candidates = SLOT_MACHINES.map((m) => m.id).filter(
+            (id) => !next[id] && id !== activeSlotRef.current
+          );
+          if (candidates.length > 0) {
+            const pick = candidates[Math.floor(Math.random() * candidates.length)];
+            next[pick] = createOccupiedEntry(pick);
+          }
+        }
+        return next;
+      });
+    }, 3200);
+    return () => window.clearInterval(iv);
+  }, []);
+
+  // Let a waiting player nudge an NPC (speeds up by 1 spin politely!)
+  const nudgeOccupiedSlot = useCallback((machineId: string) => {
+    setOccupiedSlots((prev) => {
+      const cur = prev[machineId];
+      if (!cur) return prev;
+      const rem = cur.spinsRemaining - 1;
+      if (rem <= 0) {
+        const copy = { ...prev };
+        delete copy[machineId];
+        return copy;
+      }
+      return {
+        ...prev,
+        [machineId]: {
+          ...cur,
+          spinsRemaining: rem,
+          lastActionText: `“Wrapping up! Only ${rem} spin${rem > 1 ? 's' : ''} left, friend!”`,
+        },
+      };
+    });
+  }, []);
+
+  // Drawing Event — ONLY pop immediately when NOT mid-game
   const triggerDrawing = useCallback(
     (type: '3am_grand' | 'hot_seat' | 'mystery_bell', forceImmediate = false) => {
       const s = stateRef.current;
@@ -122,10 +232,11 @@ export function useCasinoState(isInActiveGame: boolean) {
         .slice(0, 7);
       const candidates = [playerName, ...shuffledGuests];
 
-      const effectiveTickets = s.drawingTickets + tier.drawingWeightBonus * 8;
+      // Realistic odds — you can lose drawings too!
+      const effectiveTickets = s.drawingTickets + tier.drawingWeightBonus * 5;
       const winChance = Math.min(
-        0.78,
-        Math.max(0.32, effectiveTickets / (effectiveTickets + 35))
+        0.58,
+        Math.max(0.18, effectiveTickets / (effectiveTickets + 55))
       );
       const isPlayerWinner = Math.random() < winChance;
       const winnerName = isPlayerWinner
@@ -134,12 +245,12 @@ export function useCasinoState(isInActiveGame: boolean) {
 
       const rawBase =
         type === '3am_grand'
-          ? 25000 + s.level * 6500 + Math.floor(Math.random() * 45000)
+          ? 20000 + s.level * 5500 + Math.floor(Math.random() * 35000)
           : type === 'hot_seat'
-          ? 8000 + s.level * 2200 + Math.floor(Math.random() * 16000)
-          : 5000 + Math.floor(Math.random() * 12000);
+          ? 6500 + s.level * 1800 + Math.floor(Math.random() * 12000)
+          : 4000 + Math.floor(Math.random() * 9000);
       const basePrize = Math.floor(rawBase * floorDef.payoutMultiplier);
-      const bonusComps = Math.floor((type === '3am_grand' ? 400 : 150) * floorDef.payoutMultiplier);
+      const bonusComps = Math.floor((type === '3am_grand' ? 350 : 120) * floorDef.payoutMultiplier);
 
       const modal: ActiveDrawingModal = {
         id: `draw-${Date.now()}`,
@@ -152,7 +263,6 @@ export function useCasinoState(isInActiveGame: boolean) {
         bonusComps,
       };
 
-      // NEVER interrupt mid-game unless explicitly triggered by the user clicking "Ring Bell Now"!
       if (!forceImmediate && inGameRef.current) {
         setQueuedDrawing(modal);
         pushToast(
@@ -172,7 +282,7 @@ export function useCasinoState(isInActiveGame: boolean) {
     [pushToast]
   );
 
-  // Build a Surprise Out-of-Nowhere Lobby Bonus — strictly NEVER fires mid-game!
+  // Surprise Out-of-Nowhere Lobby Bonus — strictly NEVER fires mid-game!
   const queueSurpriseRandomBonus = useCallback(() => {
     const s = stateRef.current;
     const floorDef = getFloorDef(s.currentFloor);
@@ -187,32 +297,32 @@ export function useCasinoState(isInActiveGame: boolean) {
         kind: 'mystery_drop',
         title: "NANA'S SURPRISE VAULT DROP!",
         subtitle: `A neon golden vault just dropped out of nowhere on Floor ${s.currentFloor}!`,
-        base: 6500,
+        base: 5000,
       },
       {
         kind: 'confetti_vault',
         title: 'VEGAS CONFETTI CASH SHOWER!',
         subtitle: 'The lobby chandeliers exploded with surprise bonus chips for Members!',
-        base: 9000,
+        base: 7500,
       },
       {
         kind: 'nana_spotlight',
         title: 'LUCKY SPOTLIGHT WINNER!',
         subtitle: `${s.character.name}, the golden lobby spotlight just locked right onto you!`,
-        base: 12000,
+        base: 9500,
       },
       {
         kind: 'vip_envelope',
         title: 'MYSTERY HIGH-ROLLER ENVELOPE!',
         subtitle: `Your ${tier.name} Card triggered an unannounced floor bonus reward!`,
-        base: 8000,
+        base: 6000,
       },
     ];
     const pick = presets[Math.floor(Math.random() * presets.length)];
     const amount = Math.floor(
-      (pick.base + s.level * 1800 + Math.random() * 7500) * floorDef.payoutMultiplier
+      (pick.base + s.level * 1400 + Math.random() * 5500) * floorDef.payoutMultiplier
     );
-    const comps = Math.floor((120 + tier.drawingWeightBonus * 35) * floorDef.payoutMultiplier);
+    const comps = Math.floor((100 + tier.drawingWeightBonus * 30) * floorDef.payoutMultiplier);
     const bonus: QueuedRandomBonus = {
       id: `rnd-${Date.now()}`,
       kind: pick.kind,
@@ -220,11 +330,10 @@ export function useCasinoState(isInActiveGame: boolean) {
       subtitle: pick.subtitle,
       amount,
       comps,
-      tickets: 8,
+      tickets: 6,
     };
 
     if (inGameRef.current) {
-      // Wait quietly until player finishes their slot/table game!
       setQueuedRandomBonus(bonus);
     } else {
       casinoAudio.playBonusTrigger();
@@ -232,7 +341,6 @@ export function useCasinoState(isInActiveGame: boolean) {
     }
   }, []);
 
-  // Deliver any queued 3:00 AM Drawing or Out-of-Nowhere Bonus the moment player returns to lobby!
   useEffect(() => {
     if (isInActiveGame) return;
     if (activeDrawing || activeRandomBonus || celebration) return;
@@ -278,7 +386,6 @@ export function useCasinoState(isInActiveGame: boolean) {
     [launchCelebration]
   );
 
-  // Settle drawing once spinner completes
   const resolveDrawing = useCallback(
     (drawing: ActiveDrawingModal) => {
       setState((prev) => {
@@ -295,7 +402,7 @@ export function useCasinoState(isInActiveGame: boolean) {
         if (!drawing.isPlayerWinner) {
           return {
             ...prev,
-            drawingTickets: prev.drawingTickets + 5,
+            drawingTickets: prev.drawingTickets + 4,
             drawingHistory: nextHistory,
           };
         }
@@ -325,7 +432,7 @@ export function useCasinoState(isInActiveGame: boolean) {
       } else {
         pushToast(
           `🔔 ${drawing.clockLabel} Floor Drawing`,
-          `${drawing.winnerName} won $${drawing.prizePool.toLocaleString()}. You received +5 bonus tickets!`,
+          `${drawing.winnerName} won $${drawing.prizePool.toLocaleString()}. Better luck next bell!`,
           'cyan'
         );
       }
@@ -333,7 +440,7 @@ export function useCasinoState(isInActiveGame: boolean) {
     [pushToast]
   );
 
-  // Live Casino Heartbeat: ticks progressive jackpots + advances Vegas clock + queues surprise bonuses (lobby-only!)
+  // Casino Heartbeat
   useEffect(() => {
     const interval = window.setInterval(() => {
       let shouldFire3AM = false;
@@ -343,20 +450,19 @@ export function useCasinoState(isInActiveGame: boolean) {
         const nextClock = (prev.casinoClockMinutes + 2) % 1440;
         if (prev.casinoClockMinutes < 180 && nextClock >= 180) {
           shouldFire3AM = true;
-        } else if (!inGameRef.current && Math.random() < 0.018) {
-          // Random out-of-nowhere bonus in the lobby (never mid-game!)
+        } else if (!inGameRef.current && Math.random() < 0.012) {
           shouldFireSurpriseBonus = true;
         }
         return {
           ...prev,
           casinoClockMinutes: nextClock,
           jackpots: {
-            mini: prev.jackpots.mini + Math.floor(Math.random() * 6 + 2),
-            minor: prev.jackpots.minor + Math.floor(Math.random() * 18 + 5),
-            major: prev.jackpots.major + Math.floor(Math.random() * 55 + 15),
-            mega: prev.jackpots.mega + Math.floor(Math.random() * 160 + 40),
-            grand: prev.jackpots.grand + Math.floor(Math.random() * 450 + 120),
-            superNana: prev.jackpots.superNana + Math.floor(Math.random() * 1100 + 350),
+            mini: prev.jackpots.mini + Math.floor(Math.random() * 5 + 2),
+            minor: prev.jackpots.minor + Math.floor(Math.random() * 14 + 4),
+            major: prev.jackpots.major + Math.floor(Math.random() * 45 + 12),
+            mega: prev.jackpots.mega + Math.floor(Math.random() * 130 + 35),
+            grand: prev.jackpots.grand + Math.floor(Math.random() * 380 + 100),
+            superNana: prev.jackpots.superNana + Math.floor(Math.random() * 900 + 280),
           },
         };
       });
@@ -371,7 +477,7 @@ export function useCasinoState(isInActiveGame: boolean) {
     return () => window.clearInterval(interval);
   }, [triggerDrawing, queueSurpriseRandomBonus]);
 
-  // 20-Floor Tower Promotion Check (Can NEVER skip ahead; can always revisit 1..highestUnlockedFloor!)
+  // 20-Floor Tower Promotion
   const canPromoteNextFloor = useCallback((s: PlayerSaveState): boolean => {
     if (s.highestUnlockedFloor >= CASINO_FLOORS.length) return false;
     const nextFloor = getFloorDef(s.highestUnlockedFloor + 1);
@@ -420,7 +526,7 @@ export function useCasinoState(isInActiveGame: boolean) {
         );
         return false;
       }
-      casinoAudio.playCasinoBell(1);
+      casinoAudio.playElevatorChime();
       const target = getFloorDef(floorNum);
       setState((prev) => ({ ...prev, currentFloor: floorNum }));
       pushToast(
@@ -433,7 +539,57 @@ export function useCasinoState(isInActiveGame: boolean) {
     [pushToast]
   );
 
-  // Lobby NPC Stranger reward & hot-game tip!
+  // Buffet Food & Beverages Purchase (Restores Energy, Clears Cold-Streak Tilt!)
+  const buyBuffetItem = useCallback(
+    (item: BuffetItemDef, payWithComps: boolean): boolean => {
+      const s = stateRef.current;
+      const tier = getCardTier(s.lifetimeCompPoints);
+      const discount =
+        tier.id === 'diamond' || tier.id === 'nana_royale'
+          ? 0
+          : tier.id === 'platinum'
+          ? 0.5
+          : tier.id === 'gold'
+          ? 0.75
+          : 1.0;
+
+      const finalCredits = Math.floor(item.costCredits * discount);
+      const finalComps = Math.floor(item.costComps * discount);
+
+      if (payWithComps) {
+        if (s.compPoints < finalComps) {
+          pushToast('Not Enough Comp Points', `You need ${finalComps} Comps for ${item.name}.`, 'pink');
+          return false;
+        }
+      } else {
+        if (s.credits < finalCredits) {
+          pushToast('Not Enough Credits', `You need $${finalCredits} for ${item.name}.`, 'pink');
+          return false;
+        }
+      }
+
+      casinoAudio.playWin('small');
+      setState((prev) => ({
+        ...prev,
+        credits: payWithComps ? prev.credits : prev.credits - finalCredits,
+        compPoints: payWithComps ? prev.compPoints - finalComps : prev.compPoints,
+        energy: Math.min(prev.maxEnergy, prev.energy + item.energyRestore),
+        lossStreak: item.clearsTilt ? 0 : prev.lossStreak,
+        hotGameSpinsLeft: item.luckBoostSpins
+          ? Math.max(prev.hotGameSpinsLeft, item.luckBoostSpins)
+          : prev.hotGameSpinsLeft,
+      }));
+
+      pushToast(
+        `${item.icon} ${item.name} Enjoyed!`,
+        `+${item.energyRestore}% Energy restored${item.clearsTilt ? ' • Cold-Streak Tilt Cleared!' : ''}`,
+        'green'
+      );
+      return true;
+    },
+    [pushToast]
+  );
+
   const claimNpcInteraction = useCallback(
     (
       npcId: string,
@@ -473,10 +629,19 @@ export function useCasinoState(isInActiveGame: boolean) {
     }));
   }, []);
 
-  // Place wager & earn XP, Comps, Drawing Tickets, Progressive contribution
+  // Place wager — checks BOTH Credits AND Energy!
   const placeWager = useCallback(
     (amount: number, gameId: string, isSlot: boolean): boolean => {
       const s = stateRef.current;
+      if (s.energy <= 0) {
+        casinoAudio.playPitBossAlert();
+        pushToast(
+          '⚡ OUT OF ENERGY (0%)!',
+          'You are exhausted! Head to Nana’s 3D Buffet & Bar to eat & recharge!',
+          'pink'
+        );
+        return false;
+      }
       if (amount <= 0 || s.credits < amount) return false;
 
       const tier = getCardTier(s.lifetimeCompPoints);
@@ -485,24 +650,30 @@ export function useCasinoState(isInActiveGame: boolean) {
 
       const rawComps = Math.max(
         1,
-        Math.floor((amount / 18) * tier.compMultiplier * (hasCompBoost ? 1.5 : 1))
+        Math.floor((amount / 22) * tier.compMultiplier * (hasCompBoost ? 1.5 : 1))
       );
-      const rawXp = Math.max(6, Math.floor(Math.sqrt(amount) * 2.8 * tier.xpMultiplier));
-      const newTickets = (amount >= 50 ? Math.ceil(amount / 100) : 1) * (hasDoubleRaffle ? 2 : 1);
+      const rawXp = Math.max(5, Math.floor(Math.sqrt(amount) * 2.4 * tier.xpMultiplier));
+      const newTickets = (amount >= 100 ? Math.ceil(amount / 150) : 1) * (hasDoubleRaffle ? 2 : 1);
+      // Cold loss streaks drain extra stamina (realistic gambling fatigue!)
+      const energyCost = s.lossStreak >= 3 ? 3 : 2;
 
       let leveledUpTo: number | null = null;
+      let hitLowEnergy = false;
 
       setState((prev) => {
-        if (prev.credits < amount) return prev;
+        if (prev.credits < amount || prev.energy <= 0) return prev;
         let xp = prev.xp + rawXp;
         let level = prev.level;
         let levelBonus = 0;
         while (xp >= xpForNextLevel(level)) {
           xp -= xpForNextLevel(level);
           level += 1;
-          levelBonus += level * 2500;
+          levelBonus += level * 2000;
           leveledUpTo = level;
         }
+
+        const nextEnergy = Math.max(0, prev.energy - energyCost);
+        if (prev.energy > 15 && nextEnergy <= 15) hitLowEnergy = true;
 
         const played = prev.stats.gamesPlayedSet.includes(gameId)
           ? prev.stats.gamesPlayedSet
@@ -517,18 +688,19 @@ export function useCasinoState(isInActiveGame: boolean) {
           totalWagered: prev.totalWagered + amount,
           xp,
           level,
+          energy: nextEnergy,
           hotGameSpinsLeft: nextHotLeft,
           hotGameId: nextHotLeft <= 0 ? null : prev.hotGameId,
           compPoints: prev.compPoints + rawComps,
           lifetimeCompPoints: prev.lifetimeCompPoints + rawComps,
           drawingTickets: prev.drawingTickets + newTickets,
           jackpots: {
-            mini: prev.jackpots.mini + Math.max(1, Math.floor(amount * 0.015)),
-            minor: prev.jackpots.minor + Math.max(2, Math.floor(amount * 0.025)),
-            major: prev.jackpots.major + Math.max(5, Math.floor(amount * 0.04)),
-            mega: prev.jackpots.mega + Math.max(10, Math.floor(amount * 0.06)),
-            grand: prev.jackpots.grand + Math.max(20, Math.floor(amount * 0.08)),
-            superNana: prev.jackpots.superNana + Math.max(35, Math.floor(amount * 0.12)),
+            mini: prev.jackpots.mini + Math.max(1, Math.floor(amount * 0.012)),
+            minor: prev.jackpots.minor + Math.max(2, Math.floor(amount * 0.02)),
+            major: prev.jackpots.major + Math.max(4, Math.floor(amount * 0.03)),
+            mega: prev.jackpots.mega + Math.max(8, Math.floor(amount * 0.05)),
+            grand: prev.jackpots.grand + Math.max(16, Math.floor(amount * 0.07)),
+            superNana: prev.jackpots.superNana + Math.max(28, Math.floor(amount * 0.1)),
           },
           stats: {
             ...prev.stats,
@@ -539,11 +711,19 @@ export function useCasinoState(isInActiveGame: boolean) {
         };
       });
 
+      if (hitLowEnergy) {
+        pushToast(
+          '🍽️ Getting Hungry & Tired (Low Energy)!',
+          'Grab food or espresso at Nana’s 3D Buffet before your energy hits 0%!',
+          'pink'
+        );
+      }
+
       if (leveledUpTo !== null) {
         casinoAudio.playLevelUp();
         pushToast(
           `🌟 LEVEL UP! LEVEL ${leveledUpTo}`,
-          `+$${(leveledUpTo * 2500).toLocaleString()} Level Bonus! Check the Golden Elevator for Floor Promotion!`,
+          `+$${(leveledUpTo * 2000).toLocaleString()} Level Bonus! Check the Golden Elevator for Floor Promotion!`,
           'pink'
         );
       }
@@ -552,7 +732,7 @@ export function useCasinoState(isInActiveGame: boolean) {
     [pushToast]
   );
 
-  // Record win / loss result (applies current floor payout multiplier on wins!)
+  // Record win / loss result (tracks realistic loss streaks & tilt consequences!)
   const recordPayout = useCallback(
     (
       payout: number,
@@ -565,13 +745,17 @@ export function useCasinoState(isInActiveGame: boolean) {
           ? Math.floor(payout * floorDef.payoutMultiplier)
           : Math.floor(payout);
 
+      let triggeredTiltWarning = false;
+
       setState((prev) => {
         const tier = getCardTier(prev.lifetimeCompPoints);
         const netLoss = Math.max(0, wagered - scaledPayout);
         const cashbackEarned = Math.floor(netLoss * tier.cashbackRate);
-        const won = scaledPayout > 0;
-        const winStreak = won ? prev.stats.winStreak + 1 : 0;
+        const wonNet = scaledPayout > wagered || (wagered === 0 && scaledPayout > 0);
+        const winStreak = wonNet ? prev.stats.winStreak + 1 : 0;
         const bestWinStreak = Math.max(prev.stats.bestWinStreak, winStreak);
+        const nextLossStreak = wonNet ? 0 : wagered > 0 ? prev.lossStreak + 1 : prev.lossStreak;
+        if (nextLossStreak === 4) triggeredTiltWarning = true;
 
         const nextJackpots = { ...prev.jackpots };
         const nextJpCounts = { ...prev.stats.jackpotsByTier };
@@ -596,6 +780,7 @@ export function useCasinoState(isInActiveGame: boolean) {
           credits: prev.credits + scaledPayout,
           totalWon: prev.totalWon + scaledPayout,
           cashbackPool: prev.cashbackPool + cashbackEarned,
+          lossStreak: nextLossStreak,
           jackpots: nextJackpots,
           stats: {
             ...prev.stats,
@@ -608,8 +793,16 @@ export function useCasinoState(isInActiveGame: boolean) {
           },
         };
       });
+
+      if (triggeredTiltWarning) {
+        pushToast(
+          '🥶 Cold Streak Tilt!',
+          '4 straight losses — Energy drains faster! Grab a Cooler or Prime Rib at the Buffet to reset!',
+          'pink'
+        );
+      }
     },
-    []
+    [pushToast]
   );
 
   const updateCharacter = useCallback(
@@ -633,34 +826,47 @@ export function useCasinoState(isInActiveGame: boolean) {
       credits: prev.credits + prev.cashbackPool,
       cashbackPool: 0,
     }));
-    pushToast('💳 Cashback Claimed!', `+$${amt.toLocaleString()} credited from your Nana Card!`, 'green');
+    pushToast('💳 Cashback Claimed!', `+$${amt.toLocaleString()} credited from your Members Card!`, 'green');
   }, [pushToast]);
 
   const claimDailyReload = useCallback(() => {
     const today = new Date().toISOString().slice(0, 10);
     const s = stateRef.current;
     const tier = getCardTier(s.lifetimeCompPoints);
-    if (s.lastDailyClaimDate === today && s.credits >= 500) {
-      pushToast(
-        'Daily Reload Claimed',
-        'Come back tomorrow — or drop below $500 for an emergency Nana Bailout!',
-        'cyan'
-      );
-      return;
+    if (s.lastDailyClaimDate === today) {
+      if (s.credits >= 300) {
+        pushToast(
+          'Daily Reload Already Claimed',
+          'Come back tomorrow — emergency cashier bailouts only trigger below $300.',
+          'cyan'
+        );
+        return;
+      }
+      if (Date.now() < s.bailoutCooldownUntil) {
+        const secs = Math.ceil((s.bailoutCooldownUntil - Date.now()) / 1000);
+        pushToast(
+          '⏳ Cashier Bailout Cooldown',
+          `Real casino stakes! Wait ${secs}s before requesting another emergency bailout.`,
+          'pink'
+        );
+        return;
+      }
     }
+
     const amount =
       s.lastDailyClaimDate === today
-        ? Math.max(2500, Math.floor(tier.dailyReload * 0.4))
+        ? Math.max(1200, Math.floor(tier.dailyReload * 0.25))
         : tier.dailyReload;
     casinoAudio.playWin('big');
     setState((prev) => ({
       ...prev,
       credits: prev.credits + amount,
       lastDailyClaimDate: today,
+      bailoutCooldownUntil: Date.now() + 120_000, // 2-min real cooldown on bailouts
       freeReloadsUsed: prev.freeReloadsUsed + 1,
     }));
     pushToast(
-      s.lastDailyClaimDate === today ? '🎁 Nana Emergency Bailout!' : '🎁 Daily Comp Reload!',
+      s.lastDailyClaimDate === today ? '🎁 Cashier Emergency Bailout' : '🎁 Daily Comp Reload!',
       `+$${amount.toLocaleString()} added to your bankroll!`,
       'gold'
     );
@@ -734,7 +940,7 @@ export function useCasinoState(isInActiveGame: boolean) {
     const fresh = createInitialSaveState();
     setState(fresh);
     localStorage.setItem(SAVE_KEY, JSON.stringify(fresh));
-    pushToast('🔄 Fresh Bankroll Started', 'Welcome back to Floor 1 of Nana Mania with $25,000!', 'cyan');
+    pushToast('🔄 Fresh Bankroll Started', 'Welcome back to Floor 1 of Nana Mania with $15,000!', 'cyan');
   }, [pushToast]);
 
   const claimableTileCount = UNLOCK_TILES.filter(
@@ -745,6 +951,9 @@ export function useCasinoState(isInActiveGame: boolean) {
 
   return {
     state,
+    occupiedSlots,
+    nudgeOccupiedSlot,
+    buyBuffetItem,
     toasts,
     activeDrawing,
     setActiveDrawing,

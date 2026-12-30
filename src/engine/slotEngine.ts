@@ -128,13 +128,17 @@ function pickWeightedSymbol(
   volatility: SlotMachineDef['volatility'],
   hasLuckyCharm: boolean
 ): SlotSymbolDef {
-  // Adjust symbol weights slightly based on volatility & player perks
+  // Realistic Vegas reel strip weighting (rarer premiums, authentic dry spells!)
   let total = 0;
-  const weights = symbols.map((s) => {
+  const weights = symbols.map((s, idx) => {
     let w = s.weight;
-    if (volatility === 'LOW' && !s.isJackpot && !s.isWild) w *= 1.15;
-    if (volatility === 'EXTREME' && (s.isJackpot || s.isWild)) w *= 1.2;
-    if (hasLuckyCharm && (s.isWild || s.isScatter || s.isJackpot)) w *= 1.18;
+    // Lower-tier filler symbols dominate realistic Vegas reel strips
+    if (!s.isJackpot && !s.isWild && !s.isScatter && idx >= symbols.length - 3) {
+      w *= volatility === 'LOW' ? 1.45 : volatility === 'EXTREME' ? 2.1 : 1.75;
+    }
+    if (s.isWild) w *= hasLuckyCharm ? 0.72 : 0.52;
+    if (s.isScatter) w *= hasLuckyCharm ? 0.78 : 0.58;
+    if (s.isJackpot) w *= hasLuckyCharm ? 0.65 : 0.45;
     total += w;
     return w;
   });
@@ -160,12 +164,34 @@ export function spinSlotMachine(
   const hasJackpotMagnet = ownedPerks.includes('jackpot_magnet') || isHotMachine;
   const totalBet = activeLines * betPerLine;
 
+  // Realistic Vegas house edge: ~48-60% of spins are clean non-winning spins depending on volatility
+  const deadSpinBias =
+    machine.volatility === 'LOW'
+      ? 0.25
+      : machine.volatility === 'MEDIUM'
+      ? 0.36
+      : machine.volatility === 'HIGH'
+      ? 0.45
+      : 0.54;
+  const forceColdReel = Math.random() < (isHotMachine ? deadSpinBias * 0.75 : deadSpinBias);
+
   // Build reel grid [reel][row]
   const grid: SlotSymbolDef[][] = [];
   for (let c = 0; c < machine.reels; c++) {
     const col: SlotSymbolDef[] = [];
     for (let r = 0; r < machine.rows; r++) {
-      col.push(pickWeightedSymbol(machine.symbols, machine.volatility, hasLuckyCharm));
+      let sym = pickWeightedSymbol(machine.symbols, machine.volatility, hasLuckyCharm);
+      // On a cold reel break, ensure reel 2 breaks left-to-right runs realistically
+      if (forceColdReel && c === 1 && grid[0]) {
+        const prevIds = new Set(grid[0].map((s) => s.id));
+        const nonMatching = machine.symbols.filter(
+          (s) => !prevIds.has(s.id) && !s.isWild && !s.isScatter && !s.isJackpot
+        );
+        if (nonMatching.length > 0) {
+          sym = nonMatching[Math.floor(Math.random() * nonMatching.length)];
+        }
+      }
+      col.push(sym);
     }
     grid.push(col);
   }
@@ -177,7 +203,6 @@ export function spinSlotMachine(
 
   paylines.forEach((path, idx) => {
     const lineSymbols = path.map((rowIdx, reelIdx) => grid[reelIdx][rowIdx]);
-    // Find first non-wild symbol
     const firstNonWild = lineSymbols.find((s) => !s.isWild && !s.isScatter);
     const target = firstNonWild ?? lineSymbols[0];
     if (target.isScatter) return;
@@ -200,7 +225,9 @@ export function spinSlotMachine(
           ? target.payouts[4] ?? target.payouts[3]
           : target.payouts[3];
       if (mult && mult > 0) {
-        const lineWin = Math.floor(mult * betPerLine);
+        // Scale per-line multiplier sensibly on high-line machines so 100-line payouts stay realistic
+        const lineScale = activeLines >= 50 ? 0.55 : activeLines >= 25 ? 0.72 : 1.0;
+        const lineWin = Math.max(1, Math.floor(mult * betPerLine * lineScale));
         totalLinePayout += lineWin;
         winningLines.push({
           lineIndex: idx + 1,
@@ -232,21 +259,20 @@ export function spinSlotMachine(
 
   let scatterPayout = 0;
   if (scatterCount >= 3 && scatterDef) {
-    const mult = scatterCount >= 5 ? 12 : scatterCount === 4 ? 5 : 2;
+    const mult = scatterCount >= 5 ? 8 : scatterCount === 4 ? 3 : 1.5;
     scatterPayout = Math.floor(totalBet * mult);
   }
 
-  // Bonus charge builds every spin + faster with scatters & Lucky Charm!
+  // Bonus charge builds gradually (~16–22 spins to charge if scatters don't hit naturally)
   const bonusChargeAdded = Math.floor(
-    (6 + scatterCount * 11 + (winningLines.length > 0 ? 4 : 2)) * (hasLuckyCharm ? 1.25 : 1)
+    (3 + scatterCount * 6 + (winningLines.length > 0 ? 2 : 1)) * (hasLuckyCharm ? 1.25 : 1)
   );
   const triggerBonusBoard = scatterCount >= 3 || currentBonusCharge + bonusChargeAdded >= 100;
 
-  // Multi-Tier Progressive & Mystery Jackpot Checks!
-  // Can hit via jackpot symbols OR random mystery floor jackpot drop on any spin!
+  // Realistic Vegas Progressive & Mystery Jackpot Checks (rarer, truly earned!)
   let jackpotHit: { tier: JackpotTier; amount: number } | null = null;
-  const magnetMult = hasJackpotMagnet ? 1.4 : 1.0;
-  const betWeight = Math.min(3.5, Math.max(0.6, Math.log10(Math.max(10, totalBet)) * 0.85));
+  const magnetMult = hasJackpotMagnet ? 1.35 : 1.0;
+  const betWeight = Math.min(2.4, Math.max(0.4, Math.log10(Math.max(10, totalBet)) * 0.55));
 
   const hit5JackpotLine = winningLines.some(
     (w) => w.symbol.isJackpot && w.count >= (machine.reels === 3 ? 3 : 5)
@@ -254,25 +280,24 @@ export function spinSlotMachine(
   const hit4JackpotLine = winningLines.some((w) => w.symbol.isJackpot && w.count === 4);
 
   if (hit5JackpotLine) {
-    const tier: JackpotTier = Math.random() < 0.35 ? 'superNana' : 'grand';
+    const tier: JackpotTier = Math.random() < 0.2 ? 'superNana' : 'grand';
     jackpotHit = { tier, amount: jackpots[tier] };
-  } else if (hit4JackpotLine || jackpotSymCount >= 4) {
-    const tier: JackpotTier = Math.random() < 0.35 ? 'mega' : 'major';
+  } else if (hit4JackpotLine || jackpotSymCount >= 5) {
+    const tier: JackpotTier = Math.random() < 0.25 ? 'mega' : 'major';
     jackpotHit = { tier, amount: jackpots[tier] };
   } else {
-    // Random mystery jackpot chance! (Exciting Vegas bells & whistles!)
     const roll = Math.random();
-    if (roll < 0.00045 * betWeight * magnetMult) {
+    if (roll < 0.00012 * betWeight * magnetMult) {
       jackpotHit = { tier: 'superNana', amount: jackpots.superNana };
-    } else if (roll < 0.0014 * betWeight * magnetMult) {
+    } else if (roll < 0.00045 * betWeight * magnetMult) {
       jackpotHit = { tier: 'grand', amount: jackpots.grand };
-    } else if (roll < 0.004 * betWeight * magnetMult) {
+    } else if (roll < 0.0014 * betWeight * magnetMult) {
       jackpotHit = { tier: 'mega', amount: jackpots.mega };
-    } else if (roll < 0.011 * betWeight * magnetMult) {
+    } else if (roll < 0.004 * betWeight * magnetMult) {
       jackpotHit = { tier: 'major', amount: jackpots.major };
-    } else if (roll < 0.025 * betWeight * magnetMult) {
+    } else if (roll < 0.01 * betWeight * magnetMult) {
       jackpotHit = { tier: 'minor', amount: jackpots.minor };
-    } else if (roll < 0.052 * betWeight * magnetMult) {
+    } else if (roll < 0.022 * betWeight * magnetMult) {
       jackpotHit = { tier: 'mini', amount: jackpots.mini };
     }
   }

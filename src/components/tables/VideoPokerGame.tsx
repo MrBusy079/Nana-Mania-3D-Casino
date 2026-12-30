@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { casinoAudio } from '../../audio/casinoAudio';
 import { formatMoney } from '../../data/casinoData';
+import { CardsTable3DStage } from '../../three/TableGame3DStage';
 import type { TableCommonProps } from './BlackjackGame';
 
 interface PCard {
@@ -201,6 +202,13 @@ export const VideoPokerGame: React.FC<TableCommonProps> = ({
       </div>
 
       <div className="table-status-banner">{status}</div>
+
+      <CardsTable3DStage
+        topCards={[]}
+        bottomCards={hand.map((c) => ({ rank: RANK_LABEL[c.rank], suit: c.suit }))}
+        feltColor="#10286b"
+        chipCount={Math.max(2, Math.min(8, Math.floor(bet / 25)))}
+      />
 
       <div className="vp-hand-grid">
         {(hand.length === 5 ? hand : Array.from({ length: 5 }, () => null)).map((c, idx) => {

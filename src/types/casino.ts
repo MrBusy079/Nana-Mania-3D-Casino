@@ -271,6 +271,30 @@ export interface CasinoSettings {
   hapticsEnabled: boolean;
 }
 
+export interface OccupiedSlotInfo {
+  machineId: string;
+  npcName: string;
+  npcEmoji: string;
+  spinsRemaining: number;
+  lastActionText: string;
+  outfitColor: string;
+  hairColor: string;
+  skinTone: string;
+}
+
+export interface BuffetItemDef {
+  id: string;
+  name: string;
+  category: 'food' | 'beverage';
+  icon: string;
+  description: string;
+  energyRestore: number;
+  clearsTilt?: boolean;
+  luckBoostSpins?: number;
+  costCredits: number;
+  costComps: number;
+}
+
 export interface PlayerSaveState {
   version: number;
   credits: number;
@@ -278,18 +302,22 @@ export interface PlayerSaveState {
   totalWagered: number;
   xp: number;
   level: number;
+  energy: number; // 0..100 — depletes while gambling, restored at Nana's 3D Buffet & Bar!
+  maxEnergy: number;
+  lossStreak: number; // tracks realistic cold streaks & negative gambling consequences
+  bailoutCooldownUntil: number; // timestamp ms — prevents infinite instant bailout spam
   currentFloor: number; // 1..20 currently visiting
-  highestUnlockedFloor: number; // 1..20 earned so far (can always revisit 1..highest, never skip!)
-  hotGameId: string | null; // Tipped by lobby strangers!
+  highestUnlockedFloor: number; // 1..20 earned so far
+  hotGameId: string | null;
   hotGameSpinsLeft: number;
-  npcCooldowns: Record<string, number>; // timestamp ms
+  npcCooldowns: Record<string, number>;
   compPoints: number;
   lifetimeCompPoints: number;
   cashbackPool: number;
   drawingTickets: number;
   freeReloadsUsed: number;
   lastDailyClaimDate: string | null;
-  casinoClockMinutes: number; // 0..1439 (3:00 AM = 180)
+  casinoClockMinutes: number;
   character: CharacterConfig;
   ownedPerks: string[];
   claimedBoardTiles: string[];
@@ -314,8 +342,11 @@ export interface ActiveDrawingModal {
 export type ActiveInteraction =
   | { kind: 'none' }
   | { kind: 'slot'; machineId: string }
+  | { kind: 'wait_slot'; machineId: string }
   | { kind: 'table'; tableId: string }
   | { kind: 'npc'; npcId: string }
+  | { kind: 'buffet' }
+  | { kind: 'side_bonus' }
   | { kind: 'elevator' }
   | { kind: 'character' }
   | { kind: 'card' }

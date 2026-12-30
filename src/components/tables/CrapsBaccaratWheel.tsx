@@ -1,13 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { casinoAudio } from '../../audio/casinoAudio';
 import { formatMoney } from '../../data/casinoData';
+import {
+  BigSixWheel3DStage,
+  CardsTable3DStage,
+  CrapsDice3DStage,
+} from '../../three/TableGame3DStage';
 import type { TableCommonProps } from './BlackjackGame';
 
 // =====================================================================
-// 1. HIGH-ROLLERS CRAPS
+// 1. 3D HIGH-ROLLERS CRAPS (BIG 3D DICE + SHAKE PHONE TO ROLL!)
 // =====================================================================
-const DIE_FACES = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
-
 export const CrapsGame: React.FC<TableCommonProps> = ({
   gameId,
   credits,
@@ -19,28 +22,38 @@ export const CrapsGame: React.FC<TableCommonProps> = ({
   const [betType, setBetType] = useState<'pass' | 'dont_pass' | 'field' | 'any7' | 'hard8'>('pass');
   const [point, setPoint] = useState<number | null>(null);
   const [dice, setDice] = useState<[number, number]>([4, 3]);
+  const [shaking, setShaking] = useState(false);
   const [rolling, setRolling] = useState(false);
-  const [msg, setMsg] = useState('Choose Pass Line, Field, Any 7, or Hard 8 & SHOOT THE DICE!');
+  const [rollNonce, setRollNonce] = useState(0);
+  const [msg, setMsg] = useState(
+    'Shake your Android phone OR hold the SHAKE & ROLL button to throw the BIG 3D Dice!'
+  );
 
-  const shoot = () => {
+  const shootRef = useRef<() => void>(() => {});
+  const shakeTimerRef = useRef<number | null>(null);
+
+  const releaseAndRoll = () => {
+    setShaking(false);
     if (rolling) return;
     if (credits < bet) {
       setMsg('Not enough credits!');
       return;
     }
     if (!onPlaceWager(bet, gameId, false)) return;
+
+    const d1 = 1 + Math.floor(Math.random() * 6);
+    const d2 = 1 + Math.floor(Math.random() * 6);
+    setDice([d1, d2]);
     setRolling(true);
+    setRollNonce((n) => n + 1);
     casinoAudio.playDiceRoll();
+    if (navigator.vibrate) navigator.vibrate([30, 25, 40]);
 
     window.setTimeout(() => {
-      const d1 = 1 + Math.floor(Math.random() * 6);
-      const d2 = 1 + Math.floor(Math.random() * 6);
       const sum = d1 + d2;
-      setDice([d1, d2]);
-
       let payout = 0;
       let nextPoint = point;
-      let text = `Rolled ${d1} + ${d2} = ${sum}. `;
+      let text = `🎲 3D Dice settled on ${d1} + ${d2} = ${sum}. `;
 
       if (betType === 'field') {
         if ([3, 4, 9, 10, 11].includes(sum)) {
@@ -50,14 +63,14 @@ export const CrapsGame: React.FC<TableCommonProps> = ({
           payout = bet * 3;
           text += `🔥 DOUBLE FIELD (${sum}) +${formatMoney(payout)}!`;
         } else {
-          text += 'Field misses.';
+          text += 'House takes the Field.';
         }
       } else if (betType === 'any7') {
         if (sum === 7) {
           payout = bet * 5;
           text += `🎯 BIG RED 7! Pays 4:1 (+${formatMoney(payout)})!`;
         } else {
-          text += 'No 7 on the roll.';
+          text += 'Missed 7 — House wins.';
         }
       } else if (betType === 'hard8') {
         if (d1 === 4 && d2 === 4) {
@@ -67,7 +80,6 @@ export const CrapsGame: React.FC<TableCommonProps> = ({
           text += 'Missed Hard 8.';
         }
       } else {
-        // Pass Line / Don't Pass with live Point Puck!
         const isPass = betType === 'pass';
         if (point === null) {
           if (sum === 7 || sum === 11) {
@@ -86,8 +98,8 @@ export const CrapsGame: React.FC<TableCommonProps> = ({
             }
           } else {
             nextPoint = sum;
-            payout = bet; // Refund stake while point establishes so player can keep shooting seamlessly
-            text += `POINT IS NOW ON: ${sum}! Shoot again to hit ${sum} before 7!`;
+            payout = bet;
+            text += `POINT IS ON (${sum})! Shake again to hit ${sum} before 7!`;
           }
         } else {
           if (sum === point) {
@@ -104,11 +116,11 @@ export const CrapsGame: React.FC<TableCommonProps> = ({
               payout = bet * 2;
               text += `SEVEN OUT! Don't Pass wins +${formatMoney(payout)}!`;
             } else {
-              text += 'Seven Out! Puck is OFF.';
+              text += 'Seven Out! House sweeps Pass Line.';
             }
           } else {
             payout = bet;
-            text += `No decision — Point stays ON (${point})! Roll again!`;
+            text += `Point stays ON (${point}) — Shake & roll again!`;
           }
         }
       }
@@ -121,8 +133,37 @@ export const CrapsGame: React.FC<TableCommonProps> = ({
       }
       setMsg(text);
       setRolling(false);
-    }, 620);
+    }, 980);
   };
+
+  shootRef.current = releaseAndRoll;
+
+  // Real Android Device Shake Detection (Accelerometer `devicemotion`)!
+  useEffect(() => {
+    let lastShakeMs = 0;
+    const onMotion = (e: DeviceMotionEvent) => {
+      const acc = e.accelerationIncludingGravity;
+      if (!acc) return;
+      const mag = Math.hypot(acc.x ?? 0, acc.y ?? 0, acc.z ?? 0);
+      if (mag > 18.5) {
+        const now = Date.now();
+        if (now - lastShakeMs > 180) {
+          lastShakeMs = now;
+          setShaking(true);
+          casinoAudio.playReelTick();
+          if (shakeTimerRef.current) window.clearTimeout(shakeTimerRef.current);
+          shakeTimerRef.current = window.setTimeout(() => {
+            shootRef.current();
+          }, 420);
+        }
+      }
+    };
+    window.addEventListener('devicemotion', onMotion);
+    return () => {
+      window.removeEventListener('devicemotion', onMotion);
+      if (shakeTimerRef.current) window.clearTimeout(shakeTimerRef.current);
+    };
+  }, []);
 
   return (
     <div className="table-felt craps-felt">
@@ -130,11 +171,11 @@ export const CrapsGame: React.FC<TableCommonProps> = ({
         <span className={`puck ${point ? 'on' : 'off'}`}>
           {point ? `ON • POINT ${point}` : 'OFF • COME-OUT'}
         </span>
-        <div className={`dice-tray ${rolling ? 'shaking' : ''}`}>
-          <span className="die-glyph">{DIE_FACES[dice[0] - 1]}</span>
-          <span className="die-glyph">{DIE_FACES[dice[1] - 1]}</span>
-        </div>
+        <span className="era-pill">📳 SHAKE DEVICE OR HOLD BUTTON TO ROLL 3D DICE</span>
       </div>
+
+      {/* Live Three.js BIG 3D Casino Dice Stage */}
+      <CrapsDice3DStage dice={dice} shaking={shaking} rolling={rolling} rollNonce={rollNonce} />
 
       <div className="table-status-banner">{msg}</div>
 
@@ -176,8 +217,26 @@ export const CrapsGame: React.FC<TableCommonProps> = ({
             </button>
           ))}
         </div>
-        <button type="button" className="btn-gold-lg" disabled={rolling} onClick={shoot}>
-          {rolling ? 'ROLLING DICE...' : `🎲 SHOOT DICE (${formatMoney(bet)})`}
+        <button
+          type="button"
+          className="btn-gold-lg"
+          disabled={rolling}
+          onPointerDown={() => {
+            if (!rolling) {
+              setShaking(true);
+              casinoAudio.playDiceRoll();
+            }
+          }}
+          onPointerUp={releaseAndRoll}
+          onPointerLeave={() => {
+            if (shaking) releaseAndRoll();
+          }}
+        >
+          {shaking
+            ? '📳 SHAKING BIG 3D DICE — RELEASE TO THROW!'
+            : rolling
+            ? '🎲 3D DICE TUMBLING...'
+            : `🎲 HOLD TO SHAKE & THROW 3D DICE (${formatMoney(bet)})`}
         </button>
       </div>
     </div>
@@ -185,7 +244,7 @@ export const CrapsGame: React.FC<TableCommonProps> = ({
 };
 
 // =====================================================================
-// 2. VELVET BACCARAT SALON
+// 2. 3D VELVET BACCARAT SALON
 // =====================================================================
 interface BCard {
   label: string;
@@ -212,7 +271,7 @@ export const BaccaratGame: React.FC<TableCommonProps> = ({
   const [pCards, setPCards] = useState<BCard[]>([]);
   const [bCards, setBCards] = useState<BCard[]>([]);
   const [road, setRoad] = useState<('P' | 'B' | 'T')[]>(['P', 'B', 'B', 'P', 'T']);
-  const [msg, setMsg] = useState('Welcome to Velvet Baccarat Salon — Bet Player, Banker, or Tie (8:1)!');
+  const [msg, setMsg] = useState('Welcome to 3D Velvet Baccarat Salon — Bet Player, Banker, or Tie (8:1)!');
 
   const deal = () => {
     if (credits < bet) {
@@ -227,7 +286,6 @@ export const BaccaratGame: React.FC<TableCommonProps> = ({
     let pTot = (p[0].val + p[1].val) % 10;
     let bTot = (b[0].val + b[1].val) % 10;
 
-    // Authentic Punto Banco third-card draw rule
     if (pTot < 8 && bTot < 8) {
       let pThird: number | null = null;
       if (pTot <= 5) {
@@ -266,7 +324,7 @@ export const BaccaratGame: React.FC<TableCommonProps> = ({
     if (outcome === 'P' && pick === 'player') payout = bet * 2;
     else if (outcome === 'B' && pick === 'banker') payout = Math.floor(bet * 1.95);
     else if (outcome === 'T' && pick === 'tie') payout = bet * 9;
-    else if (outcome === 'T' && pick !== 'tie') payout = bet; // Push on Tie for Player/Banker
+    else if (outcome === 'T' && pick !== 'tie') payout = bet;
 
     onRecordPayout(payout, bet);
     if (payout > bet) {
@@ -291,32 +349,19 @@ export const BaccaratGame: React.FC<TableCommonProps> = ({
             {r}
           </span>
         ))}
+        <span style={{ marginLeft: 'auto' }}>
+          BANKER: <strong>{bCards.length ? sumMod(bCards) : '-'}</strong> | PLAYER:{' '}
+          <strong>{pCards.length ? sumMod(pCards) : '-'}</strong>
+        </span>
       </div>
 
-      <div className="bac-hands-row">
-        <div className="bac-side">
-          <div className="zone-label">PLAYER ({pCards.length ? sumMod(pCards) : '-'})</div>
-          <div className="card-row">
-            {pCards.map((c, i) => (
-              <div key={i} className={`playing-card ${c.suit === '♥' || c.suit === '♦' ? 'red' : 'black'}`}>
-                <span className="card-rank">{c.label}</span>
-                <span className="card-suit">{c.suit}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="bac-side">
-          <div className="zone-label">BANKER ({bCards.length ? sumMod(bCards) : '-'})</div>
-          <div className="card-row">
-            {bCards.map((c, i) => (
-              <div key={i} className={`playing-card ${c.suit === '♥' || c.suit === '♦' ? 'red' : 'black'}`}>
-                <span className="card-rank">{c.label}</span>
-                <span className="card-suit">{c.suit}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+      {/* Live 3D Crimson Velvet Card Table */}
+      <CardsTable3DStage
+        topCards={bCards.map((c) => ({ rank: c.label, suit: c.suit }))}
+        bottomCards={pCards.map((c) => ({ rank: c.label, suit: c.suit }))}
+        feltColor="#5c0c24"
+        chipCount={Math.max(2, Math.min(10, Math.floor(bet / 100)))}
+      />
 
       <div className="table-status-banner">{msg}</div>
 
@@ -361,7 +406,7 @@ export const BaccaratGame: React.FC<TableCommonProps> = ({
           ))}
         </div>
         <button type="button" className="btn-gold-lg" onClick={deal}>
-          DEAL BACCARAT ({formatMoney(bet)})
+          DEAL 3D BACCARAT ({formatMoney(bet)})
         </button>
       </div>
     </div>
@@ -369,25 +414,25 @@ export const BaccaratGame: React.FC<TableCommonProps> = ({
 };
 
 // =====================================================================
-// 3. NANA'S BIG SIX MONEY WHEEL
+// 3. 3D NANA'S BIG SIX MONEY WHEEL
 // =====================================================================
 const BIG_SIX_SLICES = [
-  { id: '1', label: '$1', mult: 2, color: '#0ea5e9' },
-  { id: '2', label: '$2', mult: 3, color: '#10b981' },
-  { id: '1', label: '$1', mult: 2, color: '#0ea5e9' },
-  { id: '5', label: '$5', mult: 6, color: '#f59e0b' },
-  { id: '1', label: '$1', mult: 2, color: '#0ea5e9' },
-  { id: '10', label: '$10', mult: 11, color: '#ec4899' },
-  { id: '2', label: '$2', mult: 3, color: '#10b981' },
-  { id: '1', label: '$1', mult: 2, color: '#0ea5e9' },
-  { id: '20', label: '$20', mult: 21, color: '#8b5cf6' },
-  { id: '1', label: '$1', mult: 2, color: '#0ea5e9' },
-  { id: '2', label: '$2', mult: 3, color: '#10b981' },
-  { id: '5', label: '$5', mult: 6, color: '#f59e0b' },
-  { id: '1', label: '$1', mult: 2, color: '#0ea5e9' },
-  { id: 'joker', label: 'JOKER 40x', mult: 41, color: '#ef4444' },
-  { id: '2', label: '$2', mult: 3, color: '#10b981' },
-  { id: 'nana', label: '👑 NANA 50x', mult: 51, color: '#ffd700' },
+  { id: '1', label: '$1', mult: 2 },
+  { id: '2', label: '$2', mult: 3 },
+  { id: '1', label: '$1', mult: 2 },
+  { id: '5', label: '$5', mult: 6 },
+  { id: '1', label: '$1', mult: 2 },
+  { id: '10', label: '$10', mult: 11 },
+  { id: '2', label: '$2', mult: 3 },
+  { id: '1', label: '$1', mult: 2 },
+  { id: '20', label: '$20', mult: 21 },
+  { id: '1', label: '$1', mult: 2 },
+  { id: '2', label: '$2', mult: 3 },
+  { id: '5', label: '$5', mult: 6 },
+  { id: '1', label: '$1', mult: 2 },
+  { id: 'joker', label: 'JOKER 40x', mult: 41 },
+  { id: '2', label: '$2', mult: 3 },
+  { id: 'nana', label: '👑 NANA 50x', mult: 51 },
 ];
 
 export const MoneyWheelGame: React.FC<TableCommonProps> = ({
@@ -400,9 +445,9 @@ export const MoneyWheelGame: React.FC<TableCommonProps> = ({
 }) => {
   const [bet, setBet] = useState(50);
   const [pick, setPick] = useState('1');
-  const [angle, setAngle] = useState(0);
   const [spinning, setSpinning] = useState(false);
-  const [msg, setMsg] = useState("Bet on a wedge and spin Nana's iconic 1980s Big Six Money Wheel!");
+  const [spinNonce, setSpinNonce] = useState(0);
+  const [msg, setMsg] = useState("Bet on a wedge and spin Nana's giant 3D Big Six Money Wheel!");
 
   const spin = () => {
     if (spinning) return;
@@ -412,23 +457,19 @@ export const MoneyWheelGame: React.FC<TableCommonProps> = ({
     }
     if (!onPlaceWager(bet, gameId, false)) return;
     setSpinning(true);
+    setSpinNonce((n) => n + 1);
     casinoAudio.playLeverPull();
-
-    const idx = Math.floor(Math.random() * BIG_SIX_SLICES.length);
-    const sliceDeg = 360 / BIG_SIX_SLICES.length;
-    const targetMod = (360 - (idx * sliceDeg + sliceDeg / 2)) % 360;
-    const nextAngle = angle + 360 * 5 + ((targetMod - (angle % 360) + 360) % 360);
-    setAngle(nextAngle);
 
     let t = 0;
     const iv = window.setInterval(() => {
       t++;
       casinoAudio.playWheelTick();
       if (t > 16) window.clearInterval(iv);
-    }, 120);
+    }, 125);
 
     window.setTimeout(() => {
       window.clearInterval(iv);
+      const idx = Math.floor(Math.random() * BIG_SIX_SLICES.length);
       const landed = BIG_SIX_SLICES[idx];
       if (landed.id === pick) {
         const isNana = landed.id === 'nana';
@@ -436,61 +477,19 @@ export const MoneyWheelGame: React.FC<TableCommonProps> = ({
         onRecordPayout(win, bet, isNana ? { jackpotTier: 'mini' } : undefined);
         casinoAudio.playWin(landed.mult >= 20 ? 'jackpot' : 'big');
         if (landed.mult >= 10) onCelebrate();
-        setMsg(`🎡 LANDED ON ${landed.label}! YOU WON ${formatMoney(win)}!`);
+        setMsg(`🎡 3D WHEEL LANDED ON ${landed.label}! YOU WON ${formatMoney(win)}!`);
       } else {
         onRecordPayout(0, bet);
-        setMsg(`Wheel stopped on ${landed.label}. Spin again!`);
+        setMsg(`3D Wheel stopped on ${landed.label}. House keeps stake.`);
       }
       setSpinning(false);
-    }, 2400);
+    }, 2200);
   };
 
   return (
     <div className="table-felt wheel-felt">
-      <div className="wheel-stage compact">
-        <div className="wheel-pointer">▼</div>
-        <svg viewBox="0 0 260 260" className="mega-wheel-svg small" style={{ transform: `rotate(${angle}deg)` }}>
-          {BIG_SIX_SLICES.map((s, i) => {
-            const n = BIG_SIX_SLICES.length;
-            const a1 = ((i / n) * 360 - 90) * (Math.PI / 180);
-            const a2 = (((i + 1) / n) * 360 - 90) * (Math.PI / 180);
-            const x1 = 130 + 122 * Math.cos(a1);
-            const y1 = 130 + 122 * Math.sin(a1);
-            const x2 = 130 + 122 * Math.cos(a2);
-            const y2 = 130 + 122 * Math.sin(a2);
-            const mid = (a1 + a2) / 2;
-            const tx = 130 + 84 * Math.cos(mid);
-            const ty = 130 + 84 * Math.sin(mid);
-            const deg = (mid * 180) / Math.PI + 90;
-            return (
-              <g key={i}>
-                <path
-                  d={`M130,130 L${x1},${y1} A122,122 0 0,1 ${x2},${y2} Z`}
-                  fill={s.color}
-                  stroke="#ffd700"
-                  strokeWidth="1.8"
-                />
-                <text
-                  x={tx}
-                  y={ty}
-                  fill={s.id === 'nana' ? '#1a0633' : '#ffffff'}
-                  fontSize="9.5"
-                  fontWeight="900"
-                  textAnchor="middle"
-                  dominantBaseline="middle"
-                  transform={`rotate(${deg} ${tx} ${ty})`}
-                >
-                  {s.label}
-                </text>
-              </g>
-            );
-          })}
-          <circle cx="130" cy="130" r="24" fill="#1a0633" stroke="#ffd700" strokeWidth="3" />
-          <text x="130" y="134" fill="#ffd700" fontSize="11" fontWeight="900" textAnchor="middle">
-            BIG 6
-          </text>
-        </svg>
-      </div>
+      {/* Live Giant Upright 3D Money Wheel */}
+      <BigSixWheel3DStage spinning={spinning} spinNonce={spinNonce} />
 
       <div className="table-status-banner">{msg}</div>
 
@@ -535,7 +534,7 @@ export const MoneyWheelGame: React.FC<TableCommonProps> = ({
           ))}
         </div>
         <button type="button" className="btn-gold-lg" disabled={spinning} onClick={spin}>
-          {spinning ? 'WHEEL SPINNING...' : `🎡 SPIN BIG SIX (${formatMoney(bet)})`}
+          {spinning ? '3D WHEEL SPINNING...' : `🎡 SPIN 3D BIG SIX (${formatMoney(bet)})`}
         </button>
       </div>
     </div>
