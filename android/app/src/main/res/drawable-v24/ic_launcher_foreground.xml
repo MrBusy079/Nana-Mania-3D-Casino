@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Neon Outer Ring -->
+    <path
+        android:strokeColor="#00F5FF"
+        android:strokeWidth="3"
+        android:pathData="M54,22 A32,32 0 1,1 53.99,22 Z" />
+    <!-- Golden Vegas Crown -->
+    <path
+        android:fillColor="#FFD700"
+        android:pathData="M28,66 L24,38 L40,50 L54,30 L68,50 L84,38 L80,66 Z" />
+    <!-- Crown Base Band -->
+    <path
+        android:fillColor="#FF2E93"
+        android:pathData="M28,68 L80,68 L80,76 L28,76 Z" />
+    <!-- Crown Jewels -->
+    <path
+        android:fillColor="#00F5FF"
+        android:pathData="M54,48 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M38,56 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M70,56 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+</vector>

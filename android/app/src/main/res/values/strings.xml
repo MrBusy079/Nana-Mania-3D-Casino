@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Nana Mania 3D Casino</string>
+    <string name="title_activity_main">Nana Mania 3D Casino</string>
+    <string name="package_name">com.nanamania.casino3d</string>
+    <string name="custom_url_scheme">com.nanamania.casino3d</string>
+</resources>
