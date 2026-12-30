@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { casinoAudio } from '../audio/casinoAudio';
+import { vegasAnnouncer } from '../audio/vegasAnnouncer';
 import {
   CASINO_FLOORS,
   CASINO_GUEST_NAMES,
@@ -148,6 +149,7 @@ export function useCasinoState(isInActiveGame: boolean, activeSlotId: string | n
   useEffect(() => {
     casinoAudio.setEnabled(state.settings.soundEnabled);
     casinoAudio.setAmbience(state.settings.ambienceEnabled);
+    vegasAnnouncer.setEnabled(state.settings.soundEnabled);
   }, [state.settings.soundEnabled, state.settings.ambienceEnabled]);
 
   useEffect(() => {
@@ -274,6 +276,7 @@ export function useCasinoState(isInActiveGame: boolean, activeSlotId: string | n
       }
 
       casinoAudio.playDrawingAnnouncement();
+      vegasAnnouncer.announce3AMDrawing();
       if (s.settings.hapticsEnabled && navigator.vibrate) {
         navigator.vibrate([120, 60, 120, 60, 240]);
       }
@@ -337,6 +340,7 @@ export function useCasinoState(isInActiveGame: boolean, activeSlotId: string | n
       setQueuedRandomBonus(bonus);
     } else {
       casinoAudio.playBonusTrigger();
+      vegasAnnouncer.announceBonusTime(bonus.title);
       setActiveRandomBonus(bonus);
     }
   }, []);
@@ -349,11 +353,13 @@ export function useCasinoState(isInActiveGame: boolean, activeSlotId: string | n
       const d = queuedDrawing;
       setQueuedDrawing(null);
       casinoAudio.playDrawingAnnouncement();
+      vegasAnnouncer.announce3AMDrawing();
       setActiveDrawing(d);
     } else if (queuedRandomBonus) {
       const b = queuedRandomBonus;
       setQueuedRandomBonus(null);
       casinoAudio.playBonusTrigger();
+      vegasAnnouncer.announceBonusTime(b.title);
       setActiveRandomBonus(b);
     }
   }, [isInActiveGame, queuedDrawing, queuedRandomBonus, activeDrawing, activeRandomBonus, celebration]);

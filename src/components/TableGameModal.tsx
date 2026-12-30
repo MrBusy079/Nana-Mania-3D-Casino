@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, ShieldAlert, CreditCard, Sparkles } from 'lucide-react';
 import { casinoAudio } from '../audio/casinoAudio';
+import { vegasAnnouncer } from '../audio/vegasAnnouncer';
 import {
   PIT_BOSSES,
   TABLE_DEALERS,
@@ -61,7 +62,7 @@ export const TableGameModal: React.FC<TableGameModalProps> = ({
     handsLeft: number;
   } | null>(null);
 
-  // Intercept table payouts so Dealer reacts, Pit Boss Heat rises on wins, and Modifiers apply!
+  // Intercept table payouts so Dealer reacts vocally, Pit Boss Heat rises on wins, and Modifiers apply!
   const wrappedRecordPayout = (
     payout: number,
     wagered: number,
@@ -88,6 +89,17 @@ export const TableGameModal: React.FC<TableGameModalProps> = ({
         subtitle: `${dealer.name} slides your winning stack across Floor ${floorDef.floor}!`,
         amount: floorScaled,
       });
+    } else if (adjusted > wagered) {
+      vegasAnnouncer.playCrowdCheer('small');
+      vegasAnnouncer.announceTableCall(
+        table.type === 'blackjack'
+          ? 'WINNER AT THE TABLE! PAY THE PLAYER!'
+          : table.type === 'craps'
+          ? 'WINNER ON THE LINE! PAY THE SHOOTER!'
+          : table.type === 'roulette'
+          ? 'WINNER ON THE WHEEL!'
+          : 'YOU WIN! NICE PLAY!'
+      );
     }
 
     if (adjusted > wagered) {
@@ -100,6 +112,7 @@ export const TableGameModal: React.FC<TableGameModalProps> = ({
           const boss = PIT_BOSSES[Math.floor(Math.random() * PIT_BOSSES.length)];
           window.setTimeout(() => {
             casinoAudio.playPitBossAlert();
+            vegasAnnouncer.announceTableCall(`WATCH OUT! ${boss.name} IS AT YOUR TABLE!`);
             setDealerMood('tense');
             setDealerLine(`Uh-oh… ${boss.name} is walking straight over to our table!`);
             setActivePitBoss(boss);

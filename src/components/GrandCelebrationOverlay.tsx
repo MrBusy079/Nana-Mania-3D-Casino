@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { casinoAudio } from '../audio/casinoAudio';
+import { vegasAnnouncer } from '../audio/vegasAnnouncer';
 import { formatMoney } from '../data/casinoData';
 import type { CelebrationPayload, QueuedRandomBonus } from '../types/casino';
 
@@ -24,9 +25,20 @@ export const GrandCelebrationOverlay: React.FC<{
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [displayAmount, setDisplayAmount] = useState(0);
 
-  // Rolling Vegas cash counter + multi-stage bells/fanfare
+  // Rolling Vegas cash counter + live vocal announcer + crowd roar + heavy steel coin hopper!
   useEffect(() => {
     casinoAudio.playGrandCelebration();
+    if (payload.kind === 'jackpot') {
+      vegasAnnouncer.announceYouWin('jackpot', payload.amount);
+    } else if (payload.kind === 'bonus_board' || payload.kind === 'random_bonus') {
+      vegasAnnouncer.announceYouWin('mega', payload.amount);
+    } else if (payload.kind === 'floor_unlock') {
+      vegasAnnouncer.playCrowdCheer('roar');
+      vegasAnnouncer.playHeavyCoinHopper(1800);
+      vegasAnnouncer.speak(`CONGRATULATIONS! ${payload.badge}! WELCOME UPSTAIRS!`, 'hype');
+    } else {
+      vegasAnnouncer.announceYouWin('big', payload.amount);
+    }
     const target = Math.max(0, Math.floor(payload.amount));
     const duration = Math.min(2600, Math.max(1100, target > 50000 ? 2400 : 1500));
     const start = performance.now();

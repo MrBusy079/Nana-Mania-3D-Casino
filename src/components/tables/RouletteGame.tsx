@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { casinoAudio } from '../../audio/casinoAudio';
+import { vegasAnnouncer } from '../../audio/vegasAnnouncer';
 import { formatMoney } from '../../data/casinoData';
 import { RouletteWheel3DStage } from '../../three/TableGame3DStage';
 import type { TableCommonProps } from './BlackjackGame';
@@ -47,6 +48,7 @@ export const RouletteGame: React.FC<TableCommonProps> = ({
     setSpinning(true);
     setSpinNonce((n) => n + 1);
     casinoAudio.playLeverPull();
+    vegasAnnouncer.announceTableCall('NO MORE BETS! WHEEL IS SPINNING!');
 
     const winIdx = Math.floor(Math.random() * WHEEL_ORDER.length);
     const winningNum = WHEEL_ORDER[winIdx];
@@ -83,9 +85,11 @@ export const RouletteGame: React.FC<TableCommonProps> = ({
       const colorLbl = winningNum === 0 ? 'GREEN 0' : isRed ? `RED ${winningNum}` : `BLACK ${winningNum}`;
       if (payout > 0) {
         casinoAudio.playWin(payout >= totalStake * 10 ? 'mega' : 'big');
+        vegasAnnouncer.announceYouWin(payout >= totalStake * 10 ? 'mega' : 'big', payout);
         if (payout >= totalStake * 10) onCelebrate();
         setResultMsg(`🎯 3D Ivory Ball dropped into ${colorLbl} — WON ${formatMoney(payout)}!`);
       } else {
+        vegasAnnouncer.announceTableCall(`${colorLbl}! HOUSE WINS.`);
         setResultMsg(`3D Ball dropped into ${colorLbl}. House sweeps the felt.`);
       }
       setBets({});

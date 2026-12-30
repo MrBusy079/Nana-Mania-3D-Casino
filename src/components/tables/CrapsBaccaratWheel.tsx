@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { casinoAudio } from '../../audio/casinoAudio';
+import { vegasAnnouncer } from '../../audio/vegasAnnouncer';
 import { formatMoney } from '../../data/casinoData';
 import {
   BigSixWheel3DStage,
@@ -47,6 +48,9 @@ export const CrapsGame: React.FC<TableCommonProps> = ({
     setRolling(true);
     setRollNonce((n) => n + 1);
     casinoAudio.playDiceRoll();
+    vegasAnnouncer.announceTableCall(
+      point === null ? 'COMING OUT! DICE ARE OUT!' : `SHOOTER ROLLING FOR POINT ${point}!`
+    );
     if (navigator.vibrate) navigator.vibrate([30, 25, 40]);
 
     window.setTimeout(() => {
@@ -129,7 +133,10 @@ export const CrapsGame: React.FC<TableCommonProps> = ({
       onRecordPayout(payout, bet);
       if (payout > bet) {
         casinoAudio.playWin(payout >= bet * 5 ? 'mega' : 'big');
+        vegasAnnouncer.announceYouWin(payout >= bet * 5 ? 'mega' : 'big', payout);
         if (payout >= bet * 5) onCelebrate();
+      } else if (payout === 0) {
+        vegasAnnouncer.announceTableCall(sum === 7 ? 'SEVEN OUT! LINE AWAY!' : `${sum}! HOUSE TAKES IT.`);
       }
       setMsg(text);
       setRolling(false);

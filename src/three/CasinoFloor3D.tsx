@@ -43,29 +43,57 @@ function makeCarpetTexture(primary: string, accent: string, neonA: string, neonB
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
+  // Rich woven Bally's / Binion's Horseshoe Las Vegas damask carpet
   ctx.fillStyle = primary;
   ctx.fillRect(0, 0, 512, 512);
 
-  ctx.strokeStyle = accent;
-  ctx.lineWidth = 4;
-  for (let y = 0; y < 512; y += 64) {
-    for (let x = 0; x < 512; x += 64) {
+  // Subtle woven fiber texture lines
+  ctx.fillStyle = 'rgba(0,0,0,0.16)';
+  for (let y = 0; y < 512; y += 4) {
+    ctx.fillRect(0, y, 512, 1);
+  }
+
+  for (let y = 0; y < 512; y += 128) {
+    for (let x = 0; x < 512; x += 128) {
+      const cx = x + 64;
+      const cy = y + 64;
+
+      // Ornate gold & burgundy filigree medallion
+      ctx.strokeStyle = '#c89b3c';
+      ctx.globalAlpha = 0.42;
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(x + 32, y + 4);
-      ctx.lineTo(x + 60, y + 32);
-      ctx.lineTo(x + 32, y + 60);
-      ctx.lineTo(x + 4, y + 32);
+      ctx.moveTo(cx, y + 8);
+      ctx.lineTo(x + 120, cy);
+      ctx.lineTo(cx, y + 120);
+      ctx.lineTo(x + 8, cy);
       ctx.closePath();
       ctx.stroke();
 
-      ctx.fillStyle = (x + y) % 128 === 0 ? neonA : neonB;
-      ctx.globalAlpha = 0.25;
+      ctx.fillStyle = accent;
+      ctx.globalAlpha = 0.45;
       ctx.beginPath();
-      ctx.arc(x + 32, y + 32, 6, 0, Math.PI * 2);
+      ctx.arc(cx, cy, 30, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#ffd700';
-      ctx.globalAlpha = 0.3;
-      ctx.fillRect(x + 12, y + 12, 5, 5);
+
+      // Golden starburst filigree petals
+      ctx.strokeStyle = '#ffd700';
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 2;
+      for (let p = 0; p < 8; p++) {
+        const a = (p / 8) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * 10, cy + Math.sin(a) * 10);
+        ctx.lineTo(cx + Math.cos(a) * 44, cy + Math.sin(a) * 44);
+        ctx.stroke();
+      }
+
+      // Subtle floor theme accent jewel in center
+      ctx.fillStyle = (x + y) % 256 === 0 ? neonA : neonB;
+      ctx.globalAlpha = 0.35;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 11, 0, Math.PI * 2);
+      ctx.fill();
       ctx.globalAlpha = 1;
     }
   }
@@ -82,38 +110,40 @@ function makeMarqueeTexture(title: string, subtitle: string, primary: string, se
   canvas.height = 192;
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createLinearGradient(0, 0, 512, 192);
-  grad.addColorStop(0, '#140529');
-  grad.addColorStop(0.5, '#2b0947');
-  grad.addColorStop(1, '#120424');
+  grad.addColorStop(0, '#1f080d');
+  grad.addColorStop(0.5, '#3b1024');
+  grad.addColorStop(1, '#180614');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 192);
 
-  ctx.strokeStyle = primary;
+  // Brushed brass Vegas border frame
+  ctx.strokeStyle = '#d4af37';
   ctx.lineWidth = 10;
-  ctx.strokeRect(8, 8, 496, 176);
+  ctx.strokeRect(6, 6, 500, 180);
 
-  ctx.strokeStyle = secondary;
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = primary;
+  ctx.lineWidth = 4;
   ctx.strokeRect(18, 18, 476, 156);
 
+  // Warm incandescent marquee chase bulbs
   for (let i = 0; i < 16; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#ffd700' : '#ffffff';
+    ctx.fillStyle = i % 2 === 0 ? '#fff2a6' : '#ffd700';
     ctx.beginPath();
-    ctx.arc(28 + i * 30.4, 24, 4, 0, Math.PI * 2);
-    ctx.arc(28 + i * 30.4, 168, 4, 0, Math.PI * 2);
+    ctx.arc(28 + i * 30.4, 24, 4.2, 0, Math.PI * 2);
+    ctx.arc(28 + i * 30.4, 168, 4.2, 0, Math.PI * 2);
     ctx.fill();
   }
 
   ctx.fillStyle = secondary;
-  ctx.font = '900 36px system-ui, -apple-system, sans-serif';
+  ctx.font = '900 35px Georgia, serif';
   ctx.textAlign = 'center';
   ctx.shadowColor = primary;
-  ctx.shadowBlur = 16;
+  ctx.shadowBlur = 14;
   ctx.fillText(title, 256, 88);
 
-  ctx.shadowBlur = 8;
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '700 22px system-ui, -apple-system, sans-serif';
+  ctx.shadowBlur = 6;
+  ctx.fillStyle = '#fff8dc';
+  ctx.font = '700 20px system-ui, -apple-system, sans-serif';
   ctx.fillText(subtitle, 256, 138);
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -152,27 +182,72 @@ function makeReelScreenTexture(machine: SlotMachineDef): THREE.CanvasTexture {
   canvas.width = 256;
   canvas.height = 192;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#090314';
+  // Backlit ivory-cream Bally/IGT reel drum glass (NO flat emojis!)
+  ctx.fillStyle = '#120816';
   ctx.fillRect(0, 0, 256, 192);
 
-  ctx.fillStyle = machine.neonPrimary;
-  ctx.fillRect(0, 0, 256, 36);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '900 18px system-ui, sans-serif';
+  // Brass payline strip header
+  const hGrad = ctx.createLinearGradient(0, 0, 256, 36);
+  hGrad.addColorStop(0, '#5c3c05');
+  hGrad.addColorStop(0.5, '#ffd700');
+  hGrad.addColorStop(1, '#5c3c05');
+  ctx.fillStyle = hGrad;
+  ctx.fillRect(0, 0, 256, 34);
+  ctx.fillStyle = '#1a0808';
+  ctx.font = '900 16px Georgia, serif';
   ctx.textAlign = 'center';
-  ctx.fillText(`${machine.maxLines} LINE${machine.maxLines > 1 ? 'S' : ''} • ${machine.era}`, 128, 24);
+  ctx.fillText(`${machine.maxLines} LINES • ${machine.era}`, 128, 22);
 
   const cols = machine.reels;
   const cellW = 232 / cols;
   for (let c = 0; c < cols; c++) {
-    ctx.fillStyle = '#190b30';
-    ctx.fillRect(12 + c * cellW + 2, 46, cellW - 4, 134);
-    for (let r = 0; r < 3; r++) {
-      const sym = machine.symbols[(c * 3 + r) % machine.symbols.length];
-      ctx.font = '28px system-ui, sans-serif';
-      ctx.fillText(sym.glyph, 12 + c * cellW + cellW / 2, 82 + r * 42);
-    }
+    const rx = 12 + c * cellW + 2;
+    const rw = cellW - 4;
+    // Curved cylindrical cream backlit reel strip shading
+    const rGrad = ctx.createLinearGradient(0, 44, 0, 180);
+    rGrad.addColorStop(0, '#786c58');
+    rGrad.addColorStop(0.22, '#fff9eb');
+    rGrad.addColorStop(0.5, '#ffffff');
+    rGrad.addColorStop(0.78, '#fff9eb');
+    rGrad.addColorStop(1, '#6e624f');
+    ctx.fillStyle = rGrad;
+    ctx.fillRect(rx, 44, rw, 136);
+
+    // Classic painted red 7, gold BAR, & blue diamond graphics on floor cabinet window
+    const cx = rx + rw / 2;
+    // Top row: Gold BAR
+    ctx.fillStyle = '#1b140d';
+    ctx.fillRect(rx + 4, 52, rw - 8, 24);
+    ctx.strokeStyle = '#d4af37';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(rx + 4, 52, rw - 8, 24);
+    ctx.fillStyle = '#ffd700';
+    ctx.font = '900 13px system-ui, sans-serif';
+    ctx.fillText('BAR', cx, 69);
+
+    // Center payline: Blazing Ruby 7
+    ctx.fillStyle = '#c8102e';
+    ctx.strokeStyle = '#ffd700';
+    ctx.lineWidth = 2;
+    ctx.font = '900 42px Georgia, serif';
+    ctx.strokeText('7', cx, 126);
+    ctx.fillText('7', cx, 126);
+
+    // Bottom row: Emerald/Gold emblem
+    ctx.fillStyle = c % 2 === 0 ? '#0d7a43' : '#b8860b';
+    ctx.beginPath();
+    ctx.arc(cx, 158, 12, 0, Math.PI * 2);
+    ctx.fill();
   }
+
+  // Red laser center payline across reels
+  ctx.strokeStyle = 'rgba(255, 40, 80, 0.85)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(10, 112);
+  ctx.lineTo(246, 112);
+  ctx.stroke();
+
   return new THREE.CanvasTexture(canvas);
 }
 
@@ -182,15 +257,26 @@ function buildSlotCabinet(machine: SlotMachineDef): {
   occupiedSprite: THREE.Sprite;
 } {
   const group = new THREE.Group();
+  // Authentic Bally S2000 / Binion's dark mahogany + polished chrome + brass hardware!
+  const woodMat = new THREE.MeshStandardMaterial({
+    color: '#2d1118',
+    roughness: 0.32,
+    metalness: 0.25,
+  });
   const bodyMat = new THREE.MeshStandardMaterial({
     color: machine.cabinetColor,
-    roughness: 0.35,
-    metalness: 0.45,
+    roughness: 0.28,
+    metalness: 0.55,
   });
-  const trimMat = new THREE.MeshStandardMaterial({
+  const chromeMat = new THREE.MeshStandardMaterial({
+    color: '#e5e7eb',
+    roughness: 0.14,
+    metalness: 0.95,
+  });
+  const brassMat = new THREE.MeshStandardMaterial({
     color: '#ffd700',
-    roughness: 0.2,
-    metalness: 0.85,
+    roughness: 0.18,
+    metalness: 0.9,
   });
   const neonMat = new THREE.MeshStandardMaterial({
     color: machine.neonPrimary,
@@ -198,65 +284,104 @@ function buildSlotCabinet(machine: SlotMachineDef): {
     emissiveIntensity: 0.95,
   });
 
-  const base = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.0, 1.15), bodyMat);
-  base.position.y = 0.5;
+  // Heavy casino base stand with brass kickplate & recessed chrome coin hopper tray!
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.96, 1.18), woodMat);
+  base.position.y = 0.48;
   base.castShadow = true;
   base.receiveShadow = true;
   group.add(base);
 
-  const upper = new THREE.Mesh(new THREE.BoxGeometry(1.44, 1.35, 0.95), bodyMat);
-  upper.position.set(0, 1.65, -0.08);
+  const bellyGlass = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.28, 0.54),
+    new THREE.MeshBasicMaterial({
+      map: makeMarqueeTexture(machine.era, 'PLAY 1–' + machine.maxLines + ' LINES', '#ffd700', machine.neonPrimary),
+    })
+  );
+  bellyGlass.position.set(0, 0.56, 0.6);
+  group.add(bellyGlass);
+
+  // Gleaming metallic coin catch tray at bottom front
+  const coinTray = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.18, 0.34), chromeMat);
+  coinTray.position.set(0, 0.14, 0.66);
+  group.add(coinTray);
+
+  // Upper Bally/IGT upright reel housing with chrome side trim
+  const upper = new THREE.Mesh(new THREE.BoxGeometry(1.48, 1.38, 0.98), bodyMat);
+  upper.position.set(0, 1.64, -0.06);
   upper.castShadow = true;
   group.add(upper);
 
+  // Curved glass reel display window with brass bezel
+  const bezel = new THREE.Mesh(new THREE.BoxGeometry(1.34, 1.02, 0.08), brassMat);
+  bezel.position.set(0, 1.68, 0.41);
+  group.add(bezel);
+
   const screenMat = new THREE.MeshBasicMaterial({ map: makeReelScreenTexture(machine) });
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.22, 0.92), screenMat);
-  screen.position.set(0, 1.68, 0.405);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.24, 0.92), screenMat);
+  screen.position.set(0, 1.68, 0.455);
   group.add(screen);
 
+  // Illuminated Top-Box Marquee Glass + Authentic Bally/Harrah's Top Slot Candle Beacon!
   const topTex = makeMarqueeTexture(
     machine.name.slice(0, 16).toUpperCase(),
-    `${machine.maxLines} LINES • BONUS BOARD`,
+    `${machine.maxLines} LINES • REAL BONUS`,
     machine.neonPrimary,
-    machine.neonSecondary
+    '#ffd700'
   );
   const topper = new THREE.Mesh(
-    new THREE.BoxGeometry(1.52, 0.56, 0.55),
-    [bodyMat, bodyMat, bodyMat, bodyMat, new THREE.MeshBasicMaterial({ map: topTex }), bodyMat]
+    new THREE.BoxGeometry(1.54, 0.6, 0.62),
+    [brassMat, brassMat, brassMat, brassMat, new THREE.MeshBasicMaterial({ map: topTex }), woodMat]
   );
-  topper.position.set(0, 2.58, -0.04);
+  topper.position.set(0, 2.62, -0.02);
   group.add(topper);
 
-  const leftTube = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.25, 8), neonMat);
-  leftTube.position.set(-0.74, 1.25, 0.44);
+  // Classic two-tier illuminated slot machine candle beacon on very top!
+  const candleBase = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.08, 12), chromeMat);
+  candleBase.position.set(0, 2.96, -0.02);
+  const candleTop = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.09, 0.09, 0.24, 12),
+    new THREE.MeshStandardMaterial({
+      color: '#fff4b8',
+      emissive: machine.neonSecondary,
+      emissiveIntensity: 1.2,
+    })
+  );
+  candleTop.position.set(0, 3.12, -0.02);
+  group.add(candleBase, candleTop);
+
+  // Chrome & neon side light rails
+  const leftTube = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.32, 10), neonMat);
+  leftTube.position.set(-0.76, 1.28, 0.45);
   const rightTube = leftTube.clone();
-  rightTube.position.x = 0.74;
+  rightTube.position.x = 0.76;
   group.add(leftTube, rightTube);
 
-  const armBase = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.14, 10), trimMat);
+  // Chrome mechanical pull arm
+  const armBase = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.16, 10), chromeMat);
   armBase.rotation.z = Math.PI / 2;
-  armBase.position.set(0.79, 1.32, 0.05);
-  const armShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.65, 8), trimMat);
-  armShaft.position.set(0.86, 1.62, 0.08);
+  armBase.position.set(0.81, 1.32, 0.05);
+  const armShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.68, 8), chromeMat);
+  armShaft.position.set(0.88, 1.64, 0.08);
   armShaft.rotation.x = 0.15;
-  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.095, 12, 12), neonMat);
-  knob.position.set(0.86, 1.96, 0.13);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 14), neonMat);
+  knob.position.set(0.88, 1.98, 0.14);
   group.add(armBase, armShaft, knob);
 
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.12, 0.36), trimMat);
-  deck.position.set(0, 1.04, 0.56);
+  // Slanted upholstered button deck with glowing spin buttons
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.14, 0.38), brassMat);
+  deck.position.set(0, 1.03, 0.56);
   group.add(deck);
 
-  const stoolLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.28, 0.68, 12), trimMat);
+  // Swivel brass & burgundy leather casino stool
+  const stoolLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.28, 0.68, 12), brassMat);
   stoolLeg.position.set(0, 0.34, 1.48);
   const cushion = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.36, 0.34, 0.14, 16),
-    new THREE.MeshStandardMaterial({ color: '#991144', roughness: 0.55 })
+    new THREE.CylinderGeometry(0.38, 0.35, 0.16, 16),
+    new THREE.MeshStandardMaterial({ color: '#7a0c26', roughness: 0.45 })
   );
   cushion.position.set(0, 0.72, 1.48);
   group.add(stoolLeg, cushion);
 
-  // Seated 3D NPC Patron who physically sits on the stool whenever this machine is OCCUPIED!
   const occupantRig = buildCharacterRig({
     name: 'Patron',
     build: 'classic',
@@ -272,12 +397,12 @@ function buildSlotCabinet(machine: SlotMachineDef): {
     aura: 'none',
   });
   occupantRig.root.position.set(0, 0, 1.48);
-  occupantRig.root.rotation.y = Math.PI; // face the slot screen!
+  occupantRig.root.rotation.y = Math.PI;
   occupantRig.root.visible = false;
   group.add(occupantRig.root);
 
   const occupiedSprite = makeBadgeSprite('⏳ OCCUPIED', 'rgba(120,25,10,0.92)', '#ff9e2c');
-  occupiedSprite.position.set(0, 3.3, 0.2);
+  occupiedSprite.position.set(0, 3.55, 0.2);
   occupiedSprite.visible = false;
   group.add(occupiedSprite);
 
@@ -789,33 +914,66 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
     makeFloorRing(11.5, '#ff2e93');
     makeFloorRing(18.5, '#00f5ff');
 
-    const wallMat = new THREE.MeshStandardMaterial({ color: '#17072b', roughness: 0.7 });
-    const brassMat = new THREE.MeshStandardMaterial({ color: '#ffd700', roughness: 0.2, metalness: 0.9 });
+    const mahoganyMat = new THREE.MeshStandardMaterial({ color: '#3b1512', roughness: 0.35, metalness: 0.2 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: '#ffd700', roughness: 0.18, metalness: 0.92 });
+    const crystalMat = new THREE.MeshStandardMaterial({
+      color: '#fff6d6',
+      emissive: '#ffe082',
+      emissiveIntensity: 0.95,
+      roughness: 0.1,
+      metalness: 0.3,
+    });
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
       const px = Math.cos(a) * 21.5;
       const pz = Math.sin(a) * 21.5;
-      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 9.5, 12), wallMat);
-      pillar.position.set(px, 4.75, pz);
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.58, 9.6, 16), mahoganyMat);
+      pillar.position.set(px, 4.8, pz);
       scene.add(pillar);
 
+      // Polished brass base & capital rings
+      const baseCap = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.78, 0.55, 16), brassMat);
+      baseCap.position.set(px, 0.28, pz);
+      const topCap = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.62, 0.55, 16), brassMat);
+      topCap.position.set(px, 9.3, pz);
+      scene.add(baseCap, topCap);
+
+      // Warm glowing crystal Vegas sconces facing inward
+      const sconce = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), crystalMat);
+      sconce.position.set(Math.cos(a) * 20.85, 3.8, Math.sin(a) * 20.85);
+      scene.add(sconce);
+
       const neonStrip = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.49, 0.49, 0.26, 12),
-        new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? '#ff2e93' : '#00f5ff' })
+        new THREE.CylinderGeometry(0.54, 0.54, 0.22, 16),
+        new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? '#ffd700' : '#ff2e93' })
       );
-      neonStrip.position.set(px, 2.2, pz);
+      neonStrip.position.set(px, 1.9, pz);
       scene.add(neonStrip);
-      const neonStrip2 = neonStrip.clone();
-      neonStrip2.position.y = 6.5;
-      scene.add(neonStrip2);
     }
 
-    // Overhead Giant NANA MANIA Neon Marquee
+    // Overhead Grand Bally's / Binion's Multi-Tier Crystal Chandelier & Marquee
     const chandelier = new THREE.Group();
     chandelier.position.set(0, 7.6, 0);
-    const bigRing = new THREE.Mesh(new THREE.TorusGeometry(3.5, 0.14, 12, 48), brassMat);
+    const bigRing = new THREE.Mesh(new THREE.TorusGeometry(3.5, 0.16, 14, 48), brassMat);
     bigRing.rotation.x = Math.PI / 2;
     chandelier.add(bigRing);
+
+    // Sparkling 3-tier crystal prisms hanging below the marquee ring
+    const tierRadii = [2.6, 1.8, 1.0];
+    tierRadii.forEach((rad, tIdx) => {
+      const y = -0.85 - tIdx * 0.62;
+      const tRing = new THREE.Mesh(new THREE.TorusGeometry(rad, 0.07, 10, 36), brassMat);
+      tRing.rotation.x = Math.PI / 2;
+      tRing.position.y = y;
+      chandelier.add(tRing);
+      const count = 16 - tIdx * 4;
+      for (let c = 0; c < count; c++) {
+        const ca = (c / count) * Math.PI * 2;
+        const drop = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), crystalMat);
+        drop.position.set(Math.cos(ca) * rad, y - 0.22, Math.sin(ca) * rad);
+        chandelier.add(drop);
+      }
+    });
 
     const marqueeTex = makeMarqueeTexture(
       `★ FLOOR ${initFloor.floor}: NANA MANIA ★`,

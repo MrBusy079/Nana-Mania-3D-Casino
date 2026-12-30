@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { casinoAudio } from '../../audio/casinoAudio';
+import { vegasAnnouncer } from '../../audio/vegasAnnouncer';
 import { formatMoney } from '../../data/casinoData';
 import { CardsTable3DStage } from '../../three/TableGame3DStage';
 import type { JackpotTier } from '../../types/casino';
@@ -111,6 +112,7 @@ export const BlackjackGame: React.FC<TableCommonProps> = ({
       if (sevens === 2 && d1.rank === '7') {
         onRecordPayout(miniJackpot, 0, { jackpotTier: 'mini' });
         casinoAudio.playWin('jackpot');
+        vegasAnnouncer.announceYouWin('jackpot', miniJackpot);
         onCelebrate();
         sideWinMsg = ` 🚨 TRIPLE 7s MINI JACKPOT +${formatMoney(miniJackpot)}!`;
       } else if (sevens === 2) {
@@ -128,15 +130,20 @@ export const BlackjackGame: React.FC<TableCommonProps> = ({
       setPhase('done');
       if (pTot === 21 && dTot === 21) {
         onRecordPayout(bet, totalCost);
+        vegasAnnouncer.announceTableCall('PUSH! BOTH HAVE TWENTY ONE.');
         setMessage(`Push — Both have Blackjack!${sideWinMsg}`);
       } else if (pTot === 21) {
         const pay = Math.floor(bet * 2.5);
         onRecordPayout(pay, totalCost);
         casinoAudio.playWin('mega');
+        vegasAnnouncer.announceTableCall('BLACKJACK!! PAYS THREE TO TWO!!');
+        vegasAnnouncer.playCrowdCheer('big');
+        vegasAnnouncer.playHeavyCoinHopper(1100);
         onCelebrate();
         setMessage(`🃏 BLACKJACK! Pays 3:2 (+${formatMoney(pay)})!${sideWinMsg}`);
       } else {
         onRecordPayout(0, totalCost);
+        vegasAnnouncer.announceTableCall('DEALER HAS BLACKJACK.');
         setMessage(`Dealer has Blackjack (21).${sideWinMsg}`);
       }
     } else {
@@ -183,6 +190,14 @@ export const BlackjackGame: React.FC<TableCommonProps> = ({
     onRecordPayout(totalReturn, totalWagered);
     if (totalReturn > totalWagered) {
       casinoAudio.playWin(totalReturn >= totalWagered * 2 ? 'big' : 'small');
+      if (dTot > 21) {
+        vegasAnnouncer.announceTableCall('DEALER BUSTS! WINNER!');
+        vegasAnnouncer.playCrowdCheer('small');
+      } else {
+        vegasAnnouncer.announceYouWin('win', totalReturn);
+      }
+    } else if (totalReturn === 0) {
+      vegasAnnouncer.announceTableCall(`DEALER ${dTot}. HOUSE WINS.`);
     }
     setPhase('done');
     setMessage(`Dealer ${dTot > 21 ? 'BUSTS!' : dTot} • ${notes.join(' | ')}`);

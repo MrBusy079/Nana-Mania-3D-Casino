@@ -2531,6 +2531,49 @@
   .steel-door-btn strong { font-size: 0.84rem; color: var(--neon-gold); }
   .steel-door-btn small { font-size: 0.68rem; color: var(--text-muted); display: inline-flex; align-items: center; gap: 3px; }
 
+  /* v4.0.0 Real 3D Bally's/Binion's Slot Cabinet Shell & Live Vocal PA Ribbon */
+  .slot-cabinet-3d-shell {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .slot-3d-hint {
+    text-align: center;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    color: var(--neon-gold);
+    opacity: 0.88;
+  }
+  .slot-announcer-ribbon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, rgba(255, 46, 147, 0.25), rgba(255, 215, 0, 0.28), rgba(255, 46, 147, 0.25));
+    border: 1.5px solid var(--neon-gold);
+    color: #fff6cc;
+    font-size: 0.78rem;
+    font-weight: 900;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    box-shadow: 0 0 18px rgba(255, 215, 0, 0.35);
+    animation: v4RibbonPulse 0.9s ease-in-out infinite alternate;
+  }
+  .slot-win-banner.tone-gold {
+    background: linear-gradient(135deg, rgba(84, 48, 0, 0.95), rgba(212, 148, 12, 0.95));
+    border-color: #fff4b8;
+    color: #fff9db;
+    box-shadow: 0 0 36px rgba(255, 215, 0, 0.85);
+  }
+  @keyframes v4RibbonPulse {
+    from { box-shadow: 0 0 10px rgba(255, 215, 0, 0.3); }
+    to { box-shadow: 0 0 24px rgba(255, 46, 147, 0.65); }
+  }
+
   @media (max-width: 760px) {
     .jackpot-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .char-builder-grid,
