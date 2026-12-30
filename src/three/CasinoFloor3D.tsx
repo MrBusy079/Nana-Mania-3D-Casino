@@ -1,11 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { SLOT_MACHINES, TABLE_GAMES } from '../data/casinoData';
-import type { CharacterConfig, SlotMachineDef, TableGameDef } from '../types/casino';
+import { LOBBY_NPCS, SLOT_MACHINES, TABLE_GAMES } from '../data/casinoData';
+import type {
+  CasinoFloorDef,
+  CharacterConfig,
+  SlotMachineDef,
+  TableGameDef,
+} from '../types/casino';
 import { animateCharacterRig, buildCharacterRig, type CharacterRig } from './buildCharacterMesh';
 
 export interface FloorInteractTarget {
-  kind: 'slot' | 'table';
+  kind: 'slot' | 'table' | 'npc' | 'elevator';
   id: string;
   name: string;
   subtitle: string;
@@ -17,6 +22,8 @@ export interface FloorInteractTarget {
 
 interface CasinoFloor3DProps {
   character: CharacterConfig;
+  currentFloorDef: CasinoFloorDef;
+  hotGameId: string | null;
   playerLevel: number;
   hasVipPass: boolean;
   floorSpinCam: boolean;
@@ -28,16 +35,15 @@ interface CasinoFloor3DProps {
   onNearbyChange: (target: FloorInteractTarget | null) => void;
 }
 
-function makeCarpetTexture(): THREE.CanvasTexture {
+function makeCarpetTexture(primary: string, accent: string, neonA: string, neonB: string): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#1b0830';
+  ctx.fillStyle = primary;
   ctx.fillRect(0, 0, 512, 512);
 
-  // Retro 1980s Vegas carpet diamonds & neon starbursts
-  ctx.strokeStyle = '#4f147a';
+  ctx.strokeStyle = accent;
   ctx.lineWidth = 4;
   for (let y = 0; y < 512; y += 64) {
     for (let x = 0; x < 512; x += 64) {
@@ -49,14 +55,13 @@ function makeCarpetTexture(): THREE.CanvasTexture {
       ctx.closePath();
       ctx.stroke();
 
-      // Gold & cyan retro flecks
-      ctx.fillStyle = (x + y) % 128 === 0 ? '#ff2e93' : '#00e5ff';
-      ctx.globalAlpha = 0.22;
+      ctx.fillStyle = (x + y) % 128 === 0 ? neonA : neonB;
+      ctx.globalAlpha = 0.25;
       ctx.beginPath();
       ctx.arc(x + 32, y + 32, 6, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#ffd700';
-      ctx.globalAlpha = 0.28;
+      ctx.globalAlpha = 0.3;
       ctx.fillRect(x + 12, y + 12, 5, 5);
       ctx.globalAlpha = 1;
     }
@@ -88,21 +93,56 @@ function makeMarqueeTexture(title: string, subtitle: string, primary: string, se
   ctx.lineWidth = 3;
   ctx.strokeRect(18, 18, 476, 156);
 
+  // Retro chase bulb dots along border
+  for (let i = 0; i < 16; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#ffd700' : '#ffffff';
+    ctx.beginPath();
+    ctx.arc(28 + i * 30.4, 24, 4, 0, Math.PI * 2);
+    ctx.arc(28 + i * 30.4, 168, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   ctx.fillStyle = secondary;
-  ctx.font = '900 44px system-ui, -apple-system, sans-serif';
+  ctx.font = '900 38px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'center';
   ctx.shadowColor = primary;
   ctx.shadowBlur = 16;
-  ctx.fillText(title, 256, 86);
+  ctx.fillText(title, 256, 88);
 
   ctx.shadowBlur = 8;
   ctx.fillStyle = '#ffffff';
-  ctx.font = '700 24px system-ui, -apple-system, sans-serif';
-  ctx.fillText(subtitle, 256, 142);
+  ctx.font = '700 22px system-ui, -apple-system, sans-serif';
+  ctx.fillText(subtitle, 256, 138);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.needsUpdate = true;
   return tex;
+}
+
+function makeBadgeSprite(text: string, bgColor: string, borderColor: string): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 72;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = bgColor;
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.roundRect(6, 6, 244, 60, 26);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 24px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 128, 37);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(2.0, 0.56, 1);
+  return sprite;
 }
 
 function makeReelScreenTexture(machine: SlotMachineDef): THREE.CanvasTexture {
@@ -113,7 +153,6 @@ function makeReelScreenTexture(machine: SlotMachineDef): THREE.CanvasTexture {
   ctx.fillStyle = '#090314';
   ctx.fillRect(0, 0, 256, 192);
 
-  // Header strip
   ctx.fillStyle = machine.neonPrimary;
   ctx.fillRect(0, 0, 256, 36);
   ctx.fillStyle = '#ffffff';
@@ -121,7 +160,6 @@ function makeReelScreenTexture(machine: SlotMachineDef): THREE.CanvasTexture {
   ctx.textAlign = 'center';
   ctx.fillText(`${machine.maxLines} LINE${machine.maxLines > 1 ? 'S' : ''} • ${machine.era}`, 128, 24);
 
-  // Draw glowing mini reel symbols
   const cols = machine.reels;
   const cellW = 232 / cols;
   for (let c = 0; c < cols; c++) {
@@ -133,8 +171,7 @@ function makeReelScreenTexture(machine: SlotMachineDef): THREE.CanvasTexture {
       ctx.fillText(sym.glyph, 12 + c * cellW + cellW / 2, 82 + r * 42);
     }
   }
-  const tex = new THREE.CanvasTexture(canvas);
-  return tex;
+  return new THREE.CanvasTexture(canvas);
 }
 
 function buildSlotCabinet(machine: SlotMachineDef): THREE.Group {
@@ -152,29 +189,25 @@ function buildSlotCabinet(machine: SlotMachineDef): THREE.Group {
   const neonMat = new THREE.MeshStandardMaterial({
     color: machine.neonPrimary,
     emissive: machine.neonPrimary,
-    emissiveIntensity: 0.9,
+    emissiveIntensity: 0.95,
   });
 
-  // Base pedestal
   const base = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.0, 1.15), bodyMat);
   base.position.y = 0.5;
   base.castShadow = true;
   base.receiveShadow = true;
   group.add(base);
 
-  // Upper cabinet
   const upper = new THREE.Mesh(new THREE.BoxGeometry(1.44, 1.35, 0.95), bodyMat);
   upper.position.set(0, 1.65, -0.08);
   upper.castShadow = true;
   group.add(upper);
 
-  // Glowing Screen
   const screenMat = new THREE.MeshBasicMaterial({ map: makeReelScreenTexture(machine) });
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.22, 0.92), screenMat);
   screen.position.set(0, 1.68, 0.405);
   group.add(screen);
 
-  // Top marquee topper
   const topTex = makeMarqueeTexture(
     machine.name.slice(0, 16).toUpperCase(),
     `${machine.maxLines} LINES • BONUS BOARD`,
@@ -188,14 +221,12 @@ function buildSlotCabinet(machine: SlotMachineDef): THREE.Group {
   topper.position.set(0, 2.58, -0.04);
   group.add(topper);
 
-  // Neon side light tubes
   const leftTube = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.25, 8), neonMat);
   leftTube.position.set(-0.74, 1.25, 0.44);
   const rightTube = leftTube.clone();
   rightTube.position.x = 0.74;
   group.add(leftTube, rightTube);
 
-  // Classic pull lever arm on right side!
   const armBase = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.14, 10), trimMat);
   armBase.rotation.z = Math.PI / 2;
   armBase.position.set(0.79, 1.32, 0.05);
@@ -206,12 +237,10 @@ function buildSlotCabinet(machine: SlotMachineDef): THREE.Group {
   knob.position.set(0.86, 1.96, 0.13);
   group.add(armBase, armShaft, knob);
 
-  // Glowing button deck
   const deck = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.12, 0.36), trimMat);
   deck.position.set(0, 1.04, 0.56);
   group.add(deck);
 
-  // Cushioned casino stool in front (so character can sit!)
   const stoolLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.28, 0.68, 12), trimMat);
   stoolLeg.position.set(0, 0.34, 1.48);
   const cushion = new THREE.Mesh(
@@ -238,7 +267,6 @@ function buildTableMesh(table: TableGameDef): { group: THREE.Group; spinPart?: T
   let spinPart: THREE.Object3D | undefined;
 
   if (table.type === 'moneywheel') {
-    // Giant upright Big Six Money Wheel!
     const stand = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.9, 1.3), woodMat);
     stand.position.y = 0.45;
     group.add(stand);
@@ -273,7 +301,6 @@ function buildTableMesh(table: TableGameDef): { group: THREE.Group; spinPart?: T
     group.add(wheelGroup);
     spinPart = wheelGroup;
   } else {
-    // Classic Vegas table base + padded rim + felt surface
     const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.35, 0.85, 16), woodMat);
     ped.position.y = 0.425;
     ped.castShadow = true;
@@ -291,7 +318,6 @@ function buildTableMesh(table: TableGameDef): { group: THREE.Group; spinPart?: T
     felt.receiveShadow = true;
     group.add(felt);
 
-    // Neon trim edge
     const edge = new THREE.Mesh(new THREE.BoxGeometry(topW + 0.28, 0.05, topD + 0.28), neonMat);
     edge.position.y = 0.83;
     group.add(edge);
@@ -309,7 +335,6 @@ function buildTableMesh(table: TableGameDef): { group: THREE.Group; spinPart?: T
     }
 
     if (table.type === 'videopoker') {
-      // Bar-top glowing poker CRT monitor
       const crt = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.72, 0.55), woodMat);
       crt.position.set(0, 1.38, -0.3);
       crt.rotation.x = -0.35;
@@ -324,16 +349,32 @@ function buildTableMesh(table: TableGameDef): { group: THREE.Group; spinPart?: T
       group.add(crt, crtScreen);
     }
 
-    // Dealer chip rack + cards
+    // 3D Live Table Dealer standing behind EVERY table!
+    const dealerRig = buildCharacterRig({
+      name: 'Dealer',
+      build: 'classic',
+      skinTone: table.type === 'baccarat' ? '#f5d0b5' : '#d99b72',
+      hairStyle: table.type === 'roulette' || table.type === 'baccarat' ? 'sleek_bob' : 'pompadour',
+      hairColor: '#1b1411',
+      outfitStyle: 'velvet_tux',
+      primaryColor: '#171326',
+      accentColor: table.accentColor,
+      hat: table.type === 'blackjack' || table.type === 'craps' ? 'visor' : 'none',
+      eyewear: 'none',
+      goldChain: false,
+      aura: 'none',
+    });
+    dealerRig.root.position.set(0, 0, -1.35);
+    group.add(dealerRig.root);
+
     const rack = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.1, 0.26), brassMat);
     rack.position.set(0, 1.1, -0.68);
     group.add(rack);
   }
 
-  // Overhead floating neon table sign
   const signTex = makeMarqueeTexture(
     table.name.toUpperCase(),
-    `${table.era} • MIN $${table.minBet}`,
+    `${table.era} • LIVE DEALER • MIN $${table.minBet}`,
     table.accentColor,
     '#ffd700'
   );
@@ -341,10 +382,9 @@ function buildTableMesh(table: TableGameDef): { group: THREE.Group; spinPart?: T
     new THREE.PlaneGeometry(2.7, 0.95),
     new THREE.MeshBasicMaterial({ map: signTex, side: THREE.DoubleSide })
   );
-  sign.position.set(0, 3.05, 0);
+  sign.position.set(0, 3.1, 0);
   group.add(sign);
 
-  // Player chair/stool at front of table
   const stoolLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.28, 0.68, 12), brassMat);
   stoolLeg.position.set(0, 0.34, 1.85);
   const cushion = new THREE.Mesh(
@@ -357,8 +397,48 @@ function buildTableMesh(table: TableGameDef): { group: THREE.Group; spinPart?: T
   return { group, spinPart };
 }
 
+function buildGoldenElevator(): THREE.Group {
+  const group = new THREE.Group();
+  const brassMat = new THREE.MeshStandardMaterial({ color: '#ffd700', roughness: 0.2, metalness: 0.9 });
+  const darkBrass = new THREE.MeshStandardMaterial({ color: '#5c3c05', roughness: 0.35, metalness: 0.75 });
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(3.4, 4.4, 1.4), darkBrass);
+  frame.position.y = 2.2;
+  group.add(frame);
+
+  const doorL = new THREE.Mesh(new THREE.BoxGeometry(1.15, 3.4, 0.12), brassMat);
+  doorL.position.set(-0.6, 1.75, 0.72);
+  const doorR = doorL.clone();
+  doorR.position.x = 0.6;
+  group.add(doorL, doorR);
+
+  const headerTex = makeMarqueeTexture(
+    '🛗 GOLDEN ELEVATOR',
+    '20 FLOORS • EARN YOUR WAY UP',
+    '#ffd700',
+    '#00f5ff'
+  );
+  const sign = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.6, 1.15),
+    new THREE.MeshBasicMaterial({ map: headerTex, side: THREE.DoubleSide })
+  );
+  sign.position.set(0, 4.85, 0.55);
+  group.add(sign);
+
+  const pad = new THREE.Mesh(
+    new THREE.RingGeometry(0.9, 1.25, 32),
+    new THREE.MeshBasicMaterial({ color: '#ffd700', side: THREE.DoubleSide })
+  );
+  pad.rotation.x = -Math.PI / 2;
+  pad.position.set(0, 0.04, 2.0);
+  group.add(pad);
+
+  return group;
+}
+
 export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
   character,
+  currentFloorDef,
+  hotGameId,
   floorSpinCam,
   celebrateBurst,
   seatedTargetId,
@@ -375,6 +455,8 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
 
   const propsRef = useRef({
     character,
+    currentFloorDef,
+    hotGameId,
     floorSpinCam,
     celebrateBurst,
     seatedTargetId,
@@ -385,6 +467,8 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
   });
   propsRef.current = {
     character,
+    currentFloorDef,
+    hotGameId,
     floorSpinCam,
     celebrateBurst,
     seatedTargetId,
@@ -394,10 +478,20 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
     onNearbyChange,
   };
 
-  // Keep player rig reference so character customization updates live without rebuilding the scene!
   const playerContainerRef = useRef<THREE.Group | null>(null);
   const playerRigRef = useRef<CharacterRig | null>(null);
   const burstTimerRef = useRef(0);
+
+  // Refs to dynamically re-theme the 3D casino when riding the 20-Floor Elevator!
+  const floorThemeRefs = useRef<{
+    floorMat: THREE.MeshStandardMaterial | null;
+    ambient: THREE.AmbientLight | null;
+    pinkLight: THREE.PointLight | null;
+    cyanLight: THREE.PointLight | null;
+    marqueeMats: THREE.MeshBasicMaterial[];
+  }>({ floorMat: null, ambient: null, pinkLight: null, cyanLight: null, marqueeMats: [] });
+
+  const hotBeaconRef = useRef<THREE.Sprite | null>(null);
 
   useEffect(() => {
     if (celebrateBurst > 0) {
@@ -405,25 +499,56 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
     }
   }, [celebrateBurst]);
 
-  // Live update 3D player avatar whenever character customization changes
+  // Live update 3D player avatar
   useEffect(() => {
     const parent = playerContainerRef.current;
     if (!parent) return;
-    if (playerRigRef.current) {
-      parent.remove(playerRigRef.current.root);
-    }
+    if (playerRigRef.current) parent.remove(playerRigRef.current.root);
     const nextRig = buildCharacterRig(character);
     parent.add(nextRig.root);
     playerRigRef.current = nextRig;
   }, [character]);
 
+  // Live re-theme 3D casino floor carpet, lights & overhead marquee when riding to another floor (1–20)!
+  useEffect(() => {
+    const refs = floorThemeRefs.current;
+    if (refs.floorMat) {
+      const nextTex = makeCarpetTexture(
+        currentFloorDef.carpetPrimary,
+        currentFloorDef.carpetAccent,
+        currentFloorDef.neonPrimary,
+        currentFloorDef.neonSecondary
+      );
+      refs.floorMat.map?.dispose();
+      refs.floorMat.map = nextTex;
+      refs.floorMat.needsUpdate = true;
+    }
+    if (refs.ambient) refs.ambient.color.set(currentFloorDef.ambientHex);
+    if (refs.pinkLight) refs.pinkLight.color.set(currentFloorDef.neonPrimary);
+    if (refs.cyanLight) refs.cyanLight.color.set(currentFloorDef.neonSecondary);
+    if (refs.marqueeMats.length > 0) {
+      const nextMarquee = makeMarqueeTexture(
+        `★ FLOOR ${currentFloorDef.floor}: NANA MANIA ★`,
+        `${currentFloorDef.name.toUpperCase()} • ${currentFloorDef.payoutMultiplier}x PAYOUTS`,
+        currentFloorDef.neonPrimary,
+        '#ffd700'
+      );
+      refs.marqueeMats.forEach((m) => {
+        m.map?.dispose();
+        m.map = nextMarquee;
+        m.needsUpdate = true;
+      });
+    }
+  }, [currentFloorDef]);
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
+    const initFloor = propsRef.current.currentFloorDef;
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#0c041a');
-    scene.fog = new THREE.FogExp2('#0c041a', 0.017);
+    scene.fog = new THREE.FogExp2('#0c041a', 0.016);
 
     const camera = new THREE.PerspectiveCamera(
       54,
@@ -438,40 +563,65 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 1.18;
     container.appendChild(renderer.domElement);
 
     // Rich 1980s/90s Vegas Neon Lighting
-    const ambient = new THREE.AmbientLight('#c299ff', 0.85);
+    const ambient = new THREE.AmbientLight(initFloor.ambientHex, 0.9);
     scene.add(ambient);
+    scene.add(new THREE.HemisphereLight('#ff99df', '#220b3d', 0.72));
 
-    const hemi = new THREE.HemisphereLight('#ff99df', '#220b3d', 0.7);
-    scene.add(hemi);
-
-    const centerLight = new THREE.PointLight('#ffd766', 42, 34, 1.3);
+    const centerLight = new THREE.PointLight('#ffd766', 44, 36, 1.3);
     centerLight.position.set(0, 8.5, 0);
     centerLight.castShadow = true;
     centerLight.shadow.mapSize.set(1024, 1024);
     scene.add(centerLight);
 
-    const pinkLight = new THREE.PointLight('#ff2e93', 32, 32, 1.4);
+    const pinkLight = new THREE.PointLight(initFloor.neonPrimary, 36, 34, 1.35);
     pinkLight.position.set(-12, 6, -4);
     scene.add(pinkLight);
 
-    const cyanLight = new THREE.PointLight('#00f5ff', 32, 32, 1.4);
+    const cyanLight = new THREE.PointLight(initFloor.neonSecondary, 36, 34, 1.35);
     cyanLight.position.set(12, 6, 4);
     scene.add(cyanLight);
 
-    const vipLight = new THREE.PointLight('#ffbe33', 28, 24, 1.3);
+    const vipLight = new THREE.PointLight('#ffbe33', 30, 26, 1.3);
     vipLight.position.set(0, 6.5, -14);
     scene.add(vipLight);
 
-    // Carpeted Casino Floor (Circular-Octagonal Grand Hall)
-    const carpetTex = makeCarpetTexture();
-    const floorMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(24, 24, 0.2, 48),
-      new THREE.MeshStandardMaterial({ map: carpetTex, roughness: 0.85 })
+    // Sweeping 1980s Volumetric-style Neon Spotlight Cones across the lobby!
+    const spotCones: { mesh: THREE.Mesh; speed: number; offset: number }[] = [];
+    const coneSpecs: [number, number, string, number][] = [
+      [-8, -6, '#ff2e93', 0.7],
+      [8, -5, '#00f5ff', -0.6],
+      [0, 6, '#ffd700', 0.5],
+    ];
+    coneSpecs.forEach(([x, z, col, spd], idx) => {
+      const coneGeo = new THREE.ConeGeometry(3.2, 10.5, 20, 1, true);
+      coneGeo.translate(0, -5.25, 0);
+      const coneMat = new THREE.MeshBasicMaterial({
+        color: col,
+        transparent: true,
+        opacity: 0.085,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const cone = new THREE.Mesh(coneGeo, coneMat);
+      cone.position.set(x, 9.8, z);
+      scene.add(cone);
+      spotCones.push({ mesh: cone, speed: spd, offset: idx * 2.1 });
+    });
+
+    // Carpeted Casino Floor
+    const carpetTex = makeCarpetTexture(
+      initFloor.carpetPrimary,
+      initFloor.carpetAccent,
+      initFloor.neonPrimary,
+      initFloor.neonSecondary
     );
+    const floorMat = new THREE.MeshStandardMaterial({ map: carpetTex, roughness: 0.85 });
+    const floorMesh = new THREE.Mesh(new THREE.CylinderGeometry(24, 24, 0.2, 48), floorMat);
     floorMesh.position.y = -0.1;
     floorMesh.receiveShadow = true;
     floorMesh.name = 'casino_floor';
@@ -491,9 +641,10 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
     makeFloorRing(11.5, '#ff2e93');
     makeFloorRing(18.5, '#00f5ff');
 
-    // Outer Retro Casino Walls & Glowing Pillars
+    // Outer Retro Casino Walls & Chasing Light Pillars
     const wallMat = new THREE.MeshStandardMaterial({ color: '#17072b', roughness: 0.7 });
     const brassMat = new THREE.MeshStandardMaterial({ color: '#ffd700', roughness: 0.2, metalness: 0.9 });
+    const chaseBulbs: THREE.Mesh[] = [];
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
       const px = Math.cos(a) * 21.5;
@@ -503,7 +654,7 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
       scene.add(pillar);
 
       const neonStrip = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.49, 0.49, 0.24, 12),
+        new THREE.CylinderGeometry(0.49, 0.49, 0.26, 12),
         new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? '#ff2e93' : '#00f5ff' })
       );
       neonStrip.position.set(px, 2.2, pz);
@@ -511,9 +662,10 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
       const neonStrip2 = neonStrip.clone();
       neonStrip2.position.y = 6.5;
       scene.add(neonStrip2);
+      chaseBulbs.push(neonStrip, neonStrip2);
     }
 
-    // Overhead Giant NANA MANIA 1980s Neon Marquee & Spinning Crown Chandelier
+    // Overhead Giant NANA MANIA Neon Marquee & Spinning Crown Chandelier
     const chandelier = new THREE.Group();
     chandelier.position.set(0, 7.6, 0);
     const bigRing = new THREE.Mesh(new THREE.TorusGeometry(3.5, 0.14, 12, 48), brassMat);
@@ -521,24 +673,26 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
     chandelier.add(bigRing);
 
     const marqueeTex = makeMarqueeTexture(
-      '★ NANA MANIA ★',
-      '80s & 90s VEGAS • 3:00 AM DRAWINGS',
-      '#ff2e93',
+      `★ FLOOR ${initFloor.floor}: NANA MANIA ★`,
+      `${initFloor.name.toUpperCase()} • ${initFloor.payoutMultiplier}x PAYOUTS`,
+      initFloor.neonPrimary,
       '#ffd700'
     );
+    const marqueeMats: THREE.MeshBasicMaterial[] = [];
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2;
-      const panel = new THREE.Mesh(
-        new THREE.PlaneGeometry(5.6, 1.85),
-        new THREE.MeshBasicMaterial({ map: marqueeTex, side: THREE.DoubleSide })
-      );
+      const mat = new THREE.MeshBasicMaterial({ map: marqueeTex, side: THREE.DoubleSide });
+      marqueeMats.push(mat);
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 1.9), mat);
       panel.position.set(Math.sin(a) * 3.55, 0.2, Math.cos(a) * 3.55);
       panel.rotation.y = a;
       chandelier.add(panel);
     }
     scene.add(chandelier);
 
-    // VIP High-Limit Velvet Lounge Backdrop & Stanchions (North side z = -14.5)
+    floorThemeRefs.current = { floorMat, ambient, pinkLight, cyanLight, marqueeMats };
+
+    // VIP High-Limit Velvet Lounge Backdrop
     const vipRug = new THREE.Mesh(
       new THREE.PlaneGeometry(11, 6.2),
       new THREE.MeshStandardMaterial({ color: '#4d0823', roughness: 0.9 })
@@ -560,7 +714,7 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
     vipSign.position.set(0, 4.6, -17.6);
     scene.add(vipSign);
 
-    // Neon 80s Palm Trees (4 corners)
+    // Neon 80s Palm Trees
     const palmSpots: [number, number][] = [
       [-15, -12],
       [15, -12],
@@ -589,7 +743,7 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
       }
     });
 
-    // Motorized Spinning Central Slot Carousel Platform!
+    // Motorized Spinning Central Slot Carousel
     const carouselGroup = new THREE.Group();
     const turntable = new THREE.Mesh(
       new THREE.CylinderGeometry(4.6, 4.8, 0.24, 40),
@@ -614,18 +768,19 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
 
     // Interactive Clickables & Targets Registry
     const clickableMeshes: THREE.Object3D[] = [];
-    const targetMap = new Map<string, { target: FloorInteractTarget; cabinetGroup: THREE.Group; onCarousel?: boolean }>();
+    const targetMap = new Map<
+      string,
+      { target: FloorInteractTarget; cabinetGroup: THREE.Object3D; onCarousel?: boolean }
+    >();
     const spinningParts: { obj: THREE.Object3D; axis: 'y' | 'z'; speed: number }[] = [];
 
-    // Place all 8 Slot Machines
+    // 1. Place all 8 Slot Machines
     SLOT_MACHINES.forEach((machine) => {
       const cab = buildSlotCabinet(machine);
-      cab.userData = { interactId: machine.id };
       cab.traverse((child) => {
         child.userData = { interactId: machine.id };
         clickableMeshes.push(child);
       });
-
       if (machine.onCarousel) {
         cab.position.set(machine.floorPos[0], 0.24, machine.floorPos[2]);
         cab.rotation.y = machine.rotationY;
@@ -635,7 +790,6 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
         cab.rotation.y = machine.rotationY;
         scene.add(cab);
       }
-
       const target: FloorInteractTarget = {
         kind: 'slot',
         id: machine.id,
@@ -649,7 +803,7 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
       targetMap.set(machine.id, { target, cabinetGroup: cab, onCarousel: machine.onCarousel });
     });
 
-    // Place all 6 Classic Table Games (Zero Sports Betting)
+    // 2. Place all 6 Classic Table Games (with Live 3D Dealers!)
     TABLE_GAMES.forEach((table) => {
       const { group: tGroup, spinPart } = buildTableMesh(table);
       tGroup.position.set(table.floorPos[0], 0, table.floorPos[2]);
@@ -666,7 +820,6 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
           speed: table.type === 'moneywheel' ? 0.85 : 1.7,
         });
       }
-
       const target: FloorInteractTarget = {
         kind: 'table',
         id: table.id,
@@ -679,9 +832,125 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
       targetMap.set(table.id, { target, cabinetGroup: tGroup });
     });
 
+    // 3. Place the 3D Golden Elevator (20 Floors!)
+    const elevatorObj = buildGoldenElevator();
+    elevatorObj.position.set(-12.2, 0, 12.2);
+    elevatorObj.rotation.y = Math.PI * 0.78;
+    elevatorObj.traverse((child) => {
+      child.userData = { interactId: 'golden_elevator' };
+      clickableMeshes.push(child);
+    });
+    scene.add(elevatorObj);
+    targetMap.set('golden_elevator', {
+      target: {
+        kind: 'elevator',
+        id: 'golden_elevator',
+        name: 'Golden Tower Elevator',
+        subtitle: '20 Casino Floors • Earn Your Way Upstairs!',
+        unlockLevel: 1,
+        seatPos: new THREE.Vector3(),
+        lookTarget: new THREE.Vector3(),
+      },
+      cabinetGroup: elevatorObj,
+    });
+
+    // 4. Place 5 Animated Roaming 3D Lobby Strangers (Tap or Walk Up to Chat for Tips & Bonus Comps!)
+    const npcActors: {
+      id: string;
+      rig: CharacterRig;
+      homeX: number;
+      homeZ: number;
+      phase: number;
+      radius: number;
+    }[] = [];
+
+    LOBBY_NPCS.forEach((npc, idx) => {
+      const rig = buildCharacterRig({
+        name: npc.name,
+        build: idx % 2 === 0 ? 'classic' : 'slim',
+        skinTone: npc.skinTone,
+        hairStyle: idx === 0 ? 'big_perm' : idx === 1 ? 'pompadour' : idx === 2 ? 'sleek_bob' : 'flat_top',
+        hairColor: npc.hairColor,
+        outfitStyle: idx % 2 === 0 ? 'sequin_dress' : 'miami_suit',
+        primaryColor: npc.outfitColor,
+        accentColor: npc.accentColor,
+        hat: idx === 1 ? 'fedora' : idx === 2 ? 'vegas_crown' : 'none',
+        eyewear: idx % 2 === 1 ? 'aviators' : 'neon_shades',
+        goldChain: true,
+        aura: 'none',
+      });
+      rig.root.position.set(npc.homePos[0], 0, npc.homePos[1]);
+      const badge = makeBadgeSprite(`💬 ${npc.name.split(' ')[0]}`, 'rgba(20,6,42,0.88)', '#00f5ff');
+      badge.position.set(0, 2.38, 0);
+      rig.root.add(badge);
+
+      rig.root.traverse((child) => {
+        child.userData = { interactId: npc.id };
+        clickableMeshes.push(child);
+      });
+      scene.add(rig.root);
+
+      npcActors.push({
+        id: npc.id,
+        rig,
+        homeX: npc.homePos[0],
+        homeZ: npc.homePos[1],
+        phase: idx * 1.4,
+        radius: 1.45,
+      });
+
+      targetMap.set(npc.id, {
+        target: {
+          kind: 'npc',
+          id: npc.id,
+          name: `${npc.avatarEmoji} ${npc.name}`,
+          subtitle: `${npc.role} — Tap to chat for hot tips & bonus comps!`,
+          unlockLevel: 1,
+          seatPos: new THREE.Vector3(),
+          lookTarget: new THREE.Vector3(),
+        },
+        cabinetGroup: rig.root,
+      });
+    });
+
+    // 5. Patrolling 3D Pit Boss watching over the Classic Table Pit!
+    const pitBossRig = buildCharacterRig({
+      name: 'Pit Boss Sal',
+      build: 'bold',
+      skinTone: '#d99b72',
+      hairStyle: 'classic_wave',
+      hairColor: '#1b1411',
+      outfitStyle: 'velvet_tux',
+      primaryColor: '#141020',
+      accentColor: '#ff2e63',
+      hat: 'fedora',
+      eyewear: 'aviators',
+      goldChain: true,
+      aura: 'none',
+    });
+    const pbBadge = makeBadgeSprite('🕵️ PIT BOSS', 'rgba(80,6,24,0.9)', '#ff2e63');
+    pbBadge.position.set(0, 2.45, 0);
+    pitBossRig.root.add(pbBadge);
+    pitBossRig.root.position.set(8.8, 0, 0);
+    scene.add(pitBossRig.root);
+
+    // Floating "🔥 HOT MACHINE!" Beacon Sprite
+    const hotBeacon = makeBadgeSprite('🔥 HOT MACHINE!', 'rgba(130,22,0,0.92)', '#ffd700');
+    hotBeacon.visible = false;
+    scene.add(hotBeacon);
+    hotBeaconRef.current = hotBeacon;
+
     const refreshTargetWorldCoords = () => {
       targetMap.forEach(({ target, cabinetGroup }) => {
-        const localSeat = new THREE.Vector3(0, 0, target.kind === 'slot' ? 1.48 : 1.85);
+        const zOff =
+          target.kind === 'slot'
+            ? 1.48
+            : target.kind === 'table'
+            ? 1.85
+            : target.kind === 'elevator'
+            ? 2.2
+            : 1.5;
+        const localSeat = new THREE.Vector3(0, 0, zOff);
         const localLook = new THREE.Vector3(0, 1.2, 0);
         cabinetGroup.updateWorldMatrix(true, false);
         target.seatPos.copy(localSeat).applyMatrix4(cabinetGroup.matrixWorld);
@@ -692,14 +961,14 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
 
     // Player 3D Avatar Container
     const playerContainer = new THREE.Group();
-    playerContainer.position.set(0, 0, 7.2);
+    playerContainer.position.set(0, 0, 7.6);
     scene.add(playerContainer);
     playerContainerRef.current = playerContainer;
     const initialRig = buildCharacterRig(propsRef.current.character);
     playerContainer.add(initialRig.root);
     playerRigRef.current = initialRig;
 
-    // Subtle glowing walk destination ring on the carpet
+    // Destination ring
     const destRing = new THREE.Mesh(
       new THREE.RingGeometry(0.32, 0.48, 24),
       new THREE.MeshBasicMaterial({ color: '#00f5ff', side: THREE.DoubleSide, transparent: true, opacity: 0 })
@@ -708,7 +977,7 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
     destRing.position.y = 0.04;
     scene.add(destRing);
 
-    // Input State: Keyboard + Pointer Orbit + Tap-to-Walk/Play
+    // Input Controls
     const keys = new Set<string>();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -753,7 +1022,6 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
       if (!isDragging) return;
       isDragging = false;
       if (dragMoved < 10) {
-        // Tap / Click raycast against machines, tables, or carpet!
         const rect = renderer.domElement.getBoundingClientRect();
         pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
         pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
@@ -801,10 +1069,7 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
     };
     window.addEventListener('resize', onResize);
 
-    // Watch external quick-walk requests (from floor directory bar)
     let handledExternalWalkId: string | null = null;
-
-    // Animation Loop
     const clock = new THREE.Clock();
     let rafId = 0;
 
@@ -813,7 +1078,6 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
       const dt = Math.min(0.05, clock.getDelta());
       const elapsed = clock.getElapsedTime();
 
-      // Gently spin the center slot carousel (pause when seated on a carousel machine!)
       const seatedEntry = propsRef.current.seatedTargetId
         ? targetMap.get(propsRef.current.seatedTargetId)
         : undefined;
@@ -822,26 +1086,66 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
       }
       chandelier.rotation.y -= dt * 0.22;
 
-      // Spin 3D Roulette wheel & Big Six Money Wheel
       spinningParts.forEach((p) => {
         p.obj.rotation[p.axis] += dt * p.speed;
       });
 
-      // Strobe lights during jackpot / 3:00 AM drawing celebration!
+      // Sweep lobby spotlight cones + pulse wall neon bulbs
+      spotCones.forEach((c) => {
+        c.mesh.rotation.z = Math.sin(elapsed * c.speed + c.offset) * 0.42;
+        c.mesh.rotation.x = Math.cos(elapsed * c.speed * 0.8 + c.offset) * 0.35;
+      });
+
+      // Animate roaming 3D Lobby Strangers!
+      npcActors.forEach((actor) => {
+        const angle = elapsed * 0.38 + actor.phase;
+        const nx = actor.homeX + Math.cos(angle) * actor.radius;
+        const nz = actor.homeZ + Math.sin(angle * 0.85) * actor.radius;
+        const dx = nx - actor.rig.root.position.x;
+        const dz = nz - actor.rig.root.position.z;
+        actor.rig.root.position.x = nx;
+        actor.rig.root.position.z = nz;
+        if (Math.hypot(dx, dz) > 0.001) {
+          actor.rig.root.rotation.y = Math.atan2(dx, dz);
+        }
+        animateCharacterRig(actor.rig, elapsed + actor.phase, 1.8, false, false);
+      });
+
+      // Patrol 3D Pit Boss along the classic Table Games Pit!
+      const pbZ = Math.sin(elapsed * 0.45) * 6.5;
+      const pbX = 8.4 + Math.cos(elapsed * 0.45) * 1.1;
+      const pbDz = pbZ - pitBossRig.root.position.z;
+      const pbDx = pbX - pitBossRig.root.position.x;
+      pitBossRig.root.position.set(pbX, 0, pbZ);
+      pitBossRig.root.rotation.y = Math.atan2(pbDx, pbDz);
+      animateCharacterRig(pitBossRig, elapsed, 2.2, false, false);
+
+      // Update floating "🔥 HOT MACHINE!" beacon above whichever game a lobby stranger tipped!
+      const hotId = propsRef.current.hotGameId;
+      if (hotId && targetMap.has(hotId) && hotBeaconRef.current) {
+        const entry = targetMap.get(hotId)!;
+        const worldPos = new THREE.Vector3();
+        entry.cabinetGroup.getWorldPosition(worldPos);
+        hotBeaconRef.current.position.set(worldPos.x, 3.6 + Math.sin(elapsed * 4) * 0.18, worldPos.z);
+        hotBeaconRef.current.visible = true;
+      } else if (hotBeaconRef.current) {
+        hotBeaconRef.current.visible = false;
+      }
+
+      // Strobe celebration lighting
       if (burstTimerRef.current > 0) {
         burstTimerRef.current -= dt;
-        pinkLight.intensity = 45 + Math.sin(elapsed * 22) * 30;
-        cyanLight.intensity = 45 + Math.cos(elapsed * 22) * 30;
-        centerLight.intensity = 60 + Math.sin(elapsed * 16) * 28;
+        pinkLight.intensity = 52 + Math.sin(elapsed * 22) * 32;
+        cyanLight.intensity = 52 + Math.cos(elapsed * 22) * 32;
+        centerLight.intensity = 65 + Math.sin(elapsed * 16) * 28;
       } else {
-        pinkLight.intensity = 32 + Math.sin(elapsed * 1.8) * 5;
-        cyanLight.intensity = 32 + Math.cos(elapsed * 1.6) * 5;
-        centerLight.intensity = 42;
+        pinkLight.intensity = 36 + Math.sin(elapsed * 1.8) * 6;
+        cyanLight.intensity = 36 + Math.cos(elapsed * 1.6) * 6;
+        centerLight.intensity = 44;
       }
 
       refreshTargetWorldCoords();
 
-      // Check if parent requested walking to a machine/table
       const extId = propsRef.current.walkToTargetId;
       if (extId && extId !== handledExternalWalkId && targetMap.has(extId)) {
         handledExternalWalkId = extId;
@@ -852,12 +1156,14 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
         handledExternalWalkId = null;
       }
 
-      // Compute movement vector
       let moveSpeed = 0;
-      const isSeated = Boolean(propsRef.current.seatedTargetId && seatedEntry);
+      const isSeated = Boolean(
+        propsRef.current.seatedTargetId &&
+          seatedEntry &&
+          (seatedEntry.target.kind === 'slot' || seatedEntry.target.kind === 'table')
+      );
 
       if (isSeated && seatedEntry) {
-        // Snap character neatly onto stool facing the machine/table!
         playerContainer.position.lerp(
           new THREE.Vector3(
             seatedEntry.target.seatPos.x,
@@ -871,7 +1177,6 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
         walkGoal = null;
         pendingTargetId = null;
       } else {
-        // Manual joystick or WASD overrides tap-to-walk
         let inX = joystickRef.current.dx;
         let inY = joystickRef.current.dy;
         if (keys.has('w') || keys.has('arrowup')) inY -= 1;
@@ -886,12 +1191,11 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
           const clampedMag = Math.min(1, manualMag);
           const nx = inX / manualMag;
           const ny = inY / manualMag;
-          // Move relative to camera yaw
           const sinY = Math.sin(camYaw);
           const cosY = Math.cos(camYaw);
           const wx = nx * cosY + ny * sinY;
           const wz = -nx * sinY + ny * cosY;
-          const walkVel = 7.4 * clampedMag;
+          const walkVel = 7.6 * clampedMag;
           playerContainer.position.x += wx * walkVel * dt;
           playerContainer.position.z += wz * walkVel * dt;
           playerContainer.rotation.y = Math.atan2(wx, wz);
@@ -906,27 +1210,25 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
             walkGoal.z - playerContainer.position.z
           );
           const dist = delta.length();
-          if (dist < 0.45) {
+          if (dist < 0.65) {
             playerContainer.position.x = walkGoal.x;
             playerContainer.position.z = walkGoal.z;
             const reachedId = pendingTargetId;
             walkGoal = null;
             pendingTargetId = null;
             if (reachedId && targetMap.has(reachedId)) {
-              const entry = targetMap.get(reachedId)!;
-              propsRef.current.onWalkComplete(entry.target);
+              propsRef.current.onWalkComplete(targetMap.get(reachedId)!.target);
             }
           } else {
             delta.normalize();
-            const step = Math.min(dist, 8.2 * dt);
+            const step = Math.min(dist, 8.5 * dt);
             playerContainer.position.x += delta.x * step;
             playerContainer.position.z += delta.z * step;
             playerContainer.rotation.y = Math.atan2(delta.x, delta.z);
-            moveSpeed = 8.2;
+            moveSpeed = 8.5;
           }
         }
 
-        // Keep inside circular casino floor & elevate smoothly when stepping onto center carousel
         const radial = Math.hypot(playerContainer.position.x, playerContainer.position.z);
         if (radial > 19.6) {
           playerContainer.position.x *= 19.6 / radial;
@@ -936,14 +1238,12 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
         playerContainer.position.y += (targetY - playerContainer.position.y) * 0.2;
       }
 
-      // Fade destination ring
       const dMat = destRing.material as THREE.MeshBasicMaterial;
       if (dMat.opacity > 0.01) {
         dMat.opacity = Math.max(0, dMat.opacity - dt * 1.1);
         destRing.rotation.z = elapsed * 2;
       }
 
-      // Animate player 3D character rig
       if (playerRigRef.current) {
         animateCharacterRig(
           playerRigRef.current,
@@ -954,12 +1254,10 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
         );
       }
 
-      // Optional Living "Floor Spin Cam" gentle orbit
       if (propsRef.current.floorSpinCam && !isDragging) {
         camYaw += dt * 0.28;
       }
 
-      // Smooth third-person camera follow
       const lookPos = new THREE.Vector3(
         playerContainer.position.x,
         playerContainer.position.y + 1.5,
@@ -973,9 +1271,8 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
       camera.position.lerp(desiredCam, 0.12);
       camera.lookAt(lookPos);
 
-      // Proximity detection for nearest interactive machine/table
       let nearest: FloorInteractTarget | null = null;
-      let nearestDist = 3.2;
+      let nearestDist = 3.3;
       targetMap.forEach(({ target }) => {
         const d = Math.hypot(
           playerContainer.position.x - target.seatPos.x,
@@ -1013,7 +1310,6 @@ export const CasinoFloor3D: React.FC<CasinoFloor3DProps> = ({
     };
   }, []);
 
-  // Touch / Mouse Virtual Joystick for Android & Desktop
   const handleJoyStart = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);

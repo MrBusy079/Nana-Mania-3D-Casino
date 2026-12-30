@@ -212,6 +212,30 @@ class CasinoAudioEngine {
     this.playCasinoBell(2);
   }
 
+  public playGrandCelebration() {
+    // Full 1980s Vegas brass fanfare + sirens + casino bells + coin cascade!
+    const fanfare = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5, 1318.51, 1567.98, 2093];
+    fanfare.forEach((f, i) => {
+      this.tone(f, 0.28, 'sawtooth', 0.11, i * 0.085);
+      this.tone(f * 0.5, 0.28, 'triangle', 0.09, i * 0.085);
+    });
+    this.playCasinoBell(5);
+    this.playCoinDrop(18);
+  }
+
+  public playPitBossAlert() {
+    // Dramatic low synth sting when a Pit Boss approaches the table!
+    this.tone(220, 0.2, 'sawtooth', 0.13, 0, 146.83);
+    this.tone(196, 0.28, 'sawtooth', 0.14, 0.18, 110);
+    this.tone(440, 0.12, 'square', 0.07, 0.05);
+  }
+
+  public playElevatorChime() {
+    // Classic brass Vegas elevator ding!
+    this.tone(1046.5, 0.35, 'sine', 0.15, 0);
+    this.tone(1318.51, 0.5, 'sine', 0.16, 0.22);
+  }
+
   private startAmbience() {
     const ctx = this.ensureCtx();
     if (!ctx || this.ambienceNodes) return;

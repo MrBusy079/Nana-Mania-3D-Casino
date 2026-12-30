@@ -1,9 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Volume2, X, Zap, Info, Sparkles } from 'lucide-react';
+import { Volume2, X, Zap, Info, Sparkles, Flame } from 'lucide-react';
 import { casinoAudio } from '../audio/casinoAudio';
-import { formatMoney, getCardTier } from '../data/casinoData';
+import { formatMoney, getCardTier, getFloorDef } from '../data/casinoData';
 import { spinSlotMachine, type SlotSpinOutcome } from '../engine/slotEngine';
-import type { JackpotTier, PlayerSaveState, SlotMachineDef, SlotSymbolDef } from '../types/casino';
+import type {
+  CelebrationPayload,
+  JackpotTier,
+  PlayerSaveState,
+  SlotMachineDef,
+  SlotSymbolDef,
+} from '../types/casino';
 import { BonusBoardModal } from './BonusBoardModal';
 
 interface SlotMachineModalProps {
@@ -13,9 +19,10 @@ interface SlotMachineModalProps {
   onRecordPayout: (
     payout: number,
     wagered: number,
-    opts?: { jackpotTier?: JackpotTier; isBonusBoard?: boolean }
+    opts?: { jackpotTier?: JackpotTier; isBonusBoard?: boolean; skipFloorScale?: boolean }
   ) => void;
   onCelebrate: () => void;
+  onGrandCelebration: (payload: Omit<CelebrationPayload, 'id'>) => void;
   onClose: () => void;
 }
 
@@ -36,9 +43,13 @@ export const SlotMachineModal: React.FC<SlotMachineModalProps> = ({
   onPlaceWager,
   onRecordPayout,
   onCelebrate,
+  onGrandCelebration,
   onClose,
 }) => {
   const tier = getCardTier(state.lifetimeCompPoints);
+  const floorDef = getFloorDef(state.currentFloor);
+  const isHotMachine = state.hotGameId === machine.id && state.hotGameSpinsLeft > 0;
+
   const scaledBets = useMemo(
     () => machine.betOptions.map((b) => Math.floor(b * tier.maxBetMultiplier)),
     [machine.betOptions, tier.maxBetMultiplier]
@@ -47,11 +58,13 @@ export const SlotMachineModal: React.FC<SlotMachineModalProps> = ({
   const [linesIdx, setLinesIdx] = useState(machine.lineOptions.length - 1);
   const [betIdx, setBetIdx] = useState(Math.min(2, scaledBets.length - 1));
   const [spinning, setSpinning] = useState(false);
+  const [leverPulled, setLeverPulled] = useState(false);
   const [stoppedReels, setStoppedReels] = useState<number>(machine.reels);
+  const [justSlammedReel, setJustSlammedReel] = useState<number>(-1);
   const [turbo, setTurbo] = useState(state.settings.turboDefault);
   const [autoSpins, setAutoSpins] = useState(0);
   const [showPaytable, setShowPaytable] = useState(false);
-  const [bonusCharge, setBonusCharge] = useState(24);
+  const [bonusCharge, setBonusCharge] = useState(28);
   const [activeBonusBet, setActiveBonusBet] = useState<number | null>(null);
   const [banner, setBanner] = useState<{ title: string; amount: number; tone: string } | null>(
     null
@@ -59,33 +72,68 @@ export const SlotMachineModal: React.FC<SlotMachineModalProps> = ({
 
   const [grid, setGrid] = useState<SlotSymbolDef[][]>(() =>
     Array.from({ length: machine.reels }, (_, c) =>
-      Array.from({ length: machine.rows }, (_, r) => machine.symbols[(c + r * 2) % machine.symbols.length])
+      Array.from(
+        { length: machine.rows },
+        (_, r) => machine.symbols[(c + r * 2) % machine.symbols.length]
+      )
     )
   );
   const [lastOutcome, setLastOutcome] = useState<SlotSpinOutcome | null>(null);
+
+  // Build long fast-scrolling dummy reel strip per reel so spinning looks genuinely fast & physical!
+  const spinStrips = useMemo(() => {
+    return Array.from({ length: machine.reels }, (_, c) =>
+      Array.from(
+        { length: 14 },
+        (_, idx) => machine.symbols[(c * 3 + idx) % machine.symbols.length]
+      )
+    );
+  }, [machine]);
 
   const activeLines = machine.lineOptions[linesIdx] ?? machine.maxLines;
   const betPerLine = scaledBets[betIdx] ?? scaledBets[0];
   const totalBet = activeLines * betPerLine;
 
   const spinRef = useRef<() => void>(() => {});
+  const tickIntervalRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (tickIntervalRef.current) window.clearInterval(tickIntervalRef.current);
+    };
+  }, []);
 
   const handleSpin = () => {
     if (spinning || activeBonusBet !== null) return;
     if (state.credits < totalBet) {
       setAutoSpins(0);
-      setBanner({ title: 'LOW CREDITS — LOWER BET OR CLAIM NANA CARD RELOAD!', amount: 0, tone: 'pink' });
+      setBanner({
+        title: 'LOW CREDITS — LOWER BET OR CLAIM MEMBERS CARD RELOAD!',
+        amount: 0,
+        tone: 'pink',
+      });
       return;
     }
 
     const paid = onPlaceWager(totalBet, machine.id, true);
     if (!paid) return;
 
+    // Yank physical chrome pull lever!
+    setLeverPulled(true);
+    window.setTimeout(() => setLeverPulled(false), 360);
+
     casinoAudio.playLeverPull();
     setSpinning(true);
     setStoppedReels(0);
+    setJustSlammedReel(-1);
     setBanner(null);
     setLastOutcome(null);
+
+    // Rapid mechanical reel whirr ticks while spinning!
+    if (tickIntervalRef.current) window.clearInterval(tickIntervalRef.current);
+    tickIntervalRef.current = window.setInterval(() => {
+      casinoAudio.playReelTick();
+    }, turbo ? 55 : 75);
 
     const outcome = spinSlotMachine(
       machine,
@@ -93,12 +141,13 @@ export const SlotMachineModal: React.FC<SlotMachineModalProps> = ({
       betPerLine,
       state.jackpots,
       bonusCharge,
-      state.ownedPerks
+      state.ownedPerks,
+      isHotMachine
     );
 
-    // Staggered reel stops for tactile Vegas cabinet feel
-    const baseDelay = turbo ? 140 : 340;
-    const stepDelay = turbo ? 85 : 210;
+    // Hard staggered mechanical stops (Reel 1..5 slamming into lock!)
+    const baseDelay = turbo ? 260 : 580;
+    const stepDelay = turbo ? 130 : 280;
 
     for (let r = 0; r < machine.reels; r++) {
       window.setTimeout(() => {
@@ -109,13 +158,24 @@ export const SlotMachineModal: React.FC<SlotMachineModalProps> = ({
           return next;
         });
         setStoppedReels(r + 1);
+        setJustSlammedReel(r);
+        if (state.settings.hapticsEnabled && navigator.vibrate) {
+          navigator.vibrate(18);
+        }
       }, baseDelay + r * stepDelay);
     }
 
-    const finishMs = baseDelay + machine.reels * stepDelay + 120;
+    const finishMs = baseDelay + machine.reels * stepDelay + 140;
     window.setTimeout(() => {
+      if (tickIntervalRef.current) {
+        window.clearInterval(tickIntervalRef.current);
+        tickIntervalRef.current = null;
+      }
       setLastOutcome(outcome);
       setSpinning(false);
+      setJustSlammedReel(-1);
+
+      const floorScaledWin = Math.floor(outcome.totalPayout * floorDef.payoutMultiplier);
 
       if (outcome.totalPayout > 0 || outcome.jackpotHit) {
         onRecordPayout(outcome.totalPayout, totalBet, {
@@ -124,22 +184,31 @@ export const SlotMachineModal: React.FC<SlotMachineModalProps> = ({
         if (outcome.jackpotHit) {
           casinoAudio.playWin('jackpot');
           onCelebrate();
-          setBanner({
-            title: `🚨 ${outcome.jackpotHit.tier.toUpperCase()} JACKPOT HIT! 🚨`,
-            amount: outcome.totalPayout,
-            tone: 'gold',
-          });
           setAutoSpins(0);
-        } else if (outcome.totalPayout >= totalBet * 15) {
+          onGrandCelebration({
+            kind: 'jackpot',
+            badge: `🚨 ${outcome.jackpotHit.tier.toUpperCase()} JACKPOT!`,
+            title: `${machine.name.toUpperCase()} JACKPOT!`,
+            subtitle: `Floor ${floorDef.floor} (${floorDef.payoutMultiplier}x) • Bells & Sirens going wild!`,
+            amount: floorScaledWin,
+          });
+        } else if (floorScaledWin >= totalBet * 14) {
           casinoAudio.playWin('mega');
           onCelebrate();
-          setBanner({ title: '🔥 MEGA SUPER WIN! 🔥', amount: outcome.totalPayout, tone: 'pink' });
-        } else if (outcome.totalPayout >= totalBet * 4) {
+          setAutoSpins(0);
+          onGrandCelebration({
+            kind: 'mega_win',
+            badge: '🔥 MEGA SUPER WIN! 🔥',
+            title: `${outcome.winningLines.length} WINNING LINES EXPLOSION!`,
+            subtitle: `${machine.name} • Floor ${floorDef.floor} (${floorDef.payoutMultiplier}x Scale)`,
+            amount: floorScaledWin,
+          });
+        } else if (floorScaledWin >= totalBet * 4) {
           casinoAudio.playWin('big');
-          setBanner({ title: '✨ BIG WIN! ✨', amount: outcome.totalPayout, tone: 'cyan' });
+          setBanner({ title: '✨ BIG WIN! ✨', amount: floorScaledWin, tone: 'cyan' });
         } else {
           casinoAudio.playWin('small');
-          setBanner({ title: 'WINNER!', amount: outcome.totalPayout, tone: 'green' });
+          setBanner({ title: 'WINNER!', amount: floorScaledWin, tone: 'green' });
         }
       } else {
         onRecordPayout(0, totalBet);
@@ -151,7 +220,7 @@ export const SlotMachineModal: React.FC<SlotMachineModalProps> = ({
         setAutoSpins(0);
         window.setTimeout(() => {
           setActiveBonusBet(totalBet);
-        }, 550);
+        }, 560);
       } else {
         setBonusCharge((c) => Math.min(99, c + outcome.bonusChargeAdded));
       }
@@ -160,13 +229,12 @@ export const SlotMachineModal: React.FC<SlotMachineModalProps> = ({
 
   spinRef.current = handleSpin;
 
-  // Auto-spin loop
   useEffect(() => {
     if (autoSpins <= 0 || spinning || activeBonusBet !== null) return;
     const t = window.setTimeout(() => {
       setAutoSpins((a) => Math.max(0, a - 1));
       spinRef.current();
-    }, turbo ? 360 : 880);
+    }, turbo ? 400 : 920);
     return () => window.clearTimeout(t);
   }, [autoSpins, spinning, activeBonusBet, turbo]);
 
@@ -182,23 +250,49 @@ export const SlotMachineModal: React.FC<SlotMachineModalProps> = ({
 
   const handleBonusFinish = (bonusWin: number, jp?: JackpotTier) => {
     setActiveBonusBet(null);
+    const finalScaled = Math.floor(bonusWin * floorDef.payoutMultiplier);
     onRecordPayout(bonusWin, 0, { jackpotTier: jp, isBonusBoard: true });
-    casinoAudio.playWin(jp ? 'jackpot' : 'mega');
     onCelebrate();
-    setBanner({
-      title: `🎡 ${machine.bonusTitle.toUpperCase()} WON!`,
-      amount: bonusWin,
-      tone: 'gold',
+    // Always trigger an ELABORATE GRAND CELEBRATION when completing a Bonus Board!
+    onGrandCelebration({
+      kind: 'bonus_board',
+      badge: jp ? `🚨 ${jp.toUpperCase()} + BONUS BOARD!` : '🎡 BONUS BOARD CHAMPION!',
+      title: machine.bonusTitle.toUpperCase(),
+      subtitle: `${machine.name} • Floor ${floorDef.floor} (${floorDef.payoutMultiplier}x Bonus Payout!)`,
+      amount: finalScaled,
+      bonusComps: Math.max(100, Math.floor(finalScaled / 250)),
     });
   };
 
+  const cellHeight = machine.rows === 4 ? 62 : 78;
+  const viewportHeight = machine.rows * cellHeight + (machine.rows - 1) * 6;
+
   return (
-    <div className="game-sheet" style={{ '--neon-a': machine.neonPrimary, '--neon-b': machine.neonSecondary } as React.CSSProperties}>
-      <div className="slot-cabinet-frame">
+    <div
+      className="game-sheet"
+      style={{ '--neon-a': machine.neonPrimary, '--neon-b': machine.neonSecondary } as React.CSSProperties}
+    >
+      <div className={`slot-cabinet-frame ${spinning ? 'cabinet-active-spin' : ''}`}>
+        {/* Top Chasing Cabinet Bulbs */}
+        <div className={`marquee-bulbs top ${spinning || banner ? 'fast' : ''}`} aria-hidden="true">
+          {Array.from({ length: 18 }, (_, i) => (
+            <span key={i} className={`bulb ${i % 2 === 0 ? 'a' : 'b'}`} />
+          ))}
+        </div>
+
         {/* Top Cabinet Marquee */}
         <header className="cabinet-header">
           <div>
-            <span className="era-pill">{machine.era} • {machine.volatility} VOLATILITY</span>
+            <div className="pill-row">
+              <span className="era-pill">
+                FLOOR {floorDef.floor} ({floorDef.payoutMultiplier}x) • {machine.era} • {machine.volatility}
+              </span>
+              {isHotMachine && (
+                <span className="hot-tip-pill">
+                  <Flame size={13} /> HOT TIP ACTIVE ({state.hotGameSpinsLeft} SPINS LEFT!)
+                </span>
+              )}
+            </div>
             <h1 className="cabinet-title">{machine.name}</h1>
             <p className="cabinet-sub">{machine.tagline}</p>
           </div>
@@ -249,83 +343,141 @@ export const SlotMachineModal: React.FC<SlotMachineModalProps> = ({
         <div className="bonus-meter-bar">
           <div className="bonus-meter-label">
             <Sparkles size={14} />
-            <span>{machine.bonusTitle} Meter ({bonusCharge}%) — 3 Scatters OR 100% Triggers!</span>
+            <span>{machine.bonusTitle} Meter ({bonusCharge}%) — 3 Scatters OR 100% Launches Big Bonus!</span>
           </div>
           <div className="bonus-meter-track">
             <div className="bonus-meter-fill" style={{ width: `${bonusCharge}%` }} />
           </div>
         </div>
 
-        {/* Reel Window + SVG Neon Paylines Overlay */}
-        <div className="reel-stage">
-          <div
-            className="reel-grid"
-            style={{
-              gridTemplateColumns: `repeat(${machine.reels}, minmax(0, 1fr))`,
-            }}
-          >
-            {grid.map((col, cIdx) => {
-              const isColSpinning = spinning && cIdx >= stoppedReels;
-              return (
-                <div key={cIdx} className={`reel-column ${isColSpinning ? 'blur-spin' : ''}`}>
-                  {col.map((sym, rIdx) => {
-                    const isWinCell = !spinning && winningCellSet.has(`${cIdx}-${rIdx}`);
-                    return (
-                      <div
-                        key={rIdx}
-                        className={`reel-cell ${isWinCell ? 'win-glow' : ''} ${
-                          sym.isJackpot ? 'jp-sym' : ''
-                        }`}
-                        style={{ background: sym.bg, borderColor: isWinCell ? '#ffd700' : 'rgba(255,255,255,0.12)' }}
-                      >
-                        <span className="sym-glyph">{sym.glyph}</span>
-                        <span className="sym-label" style={{ color: sym.color }}>
-                          {sym.label}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Neon SVG Winning Payline Beams */}
-          {!spinning && lastOutcome && lastOutcome.winningLines.length > 0 && (
-            <svg
-              className="paylines-svg"
-              viewBox={`0 0 ${machine.reels * 100} ${machine.rows * 100}`}
-              preserveAspectRatio="none"
+        {/* Real-Life Mechanical Spinning Reel Window + Chrome Pull Lever */}
+        <div className="slot-machine-body">
+          <div className="reel-stage physical-reel-window">
+            <div className="reel-glass-glare" aria-hidden="true" />
+            <div
+              className="reel-grid"
+              style={{
+                gridTemplateColumns: `repeat(${machine.reels}, minmax(0, 1fr))`,
+                height: `${viewportHeight}px`,
+              }}
             >
-              {lastOutcome.winningLines.slice(0, 16).map((wl, i) => {
-                const pts = wl.path
-                  .map((rowIdx, reelIdx) => `${reelIdx * 100 + 50},${rowIdx * 100 + 50}`)
-                  .join(' ');
+              {grid.map((col, cIdx) => {
+                const isColSpinning = spinning && cIdx >= stoppedReels;
+                const justSlammed = justSlammedReel === cIdx;
                 return (
-                  <polyline
-                    key={wl.lineIndex}
-                    points={pts}
-                    fill="none"
-                    stroke={PAYLINE_COLORS[i % PAYLINE_COLORS.length]}
-                    strokeWidth="6"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    opacity="0.88"
-                  />
+                  <div
+                    key={cIdx}
+                    className={`reel-drum-viewport ${isColSpinning ? 'is-spinning' : ''} ${
+                      justSlammed ? 'reel-slam-bounce' : ''
+                    }`}
+                    style={{ height: `${viewportHeight}px` }}
+                  >
+                    {isColSpinning ? (
+                      <div
+                        className="fast-reel-strip"
+                        style={{
+                          animationDuration: `${turbo ? 0.14 : 0.2 + cIdx * 0.018}s`,
+                        }}
+                      >
+                        {[...spinStrips[cIdx], ...spinStrips[cIdx]].map((sym, idx) => (
+                          <div
+                            key={idx}
+                            className="reel-cell strip-cell"
+                            style={{
+                              height: `${cellHeight}px`,
+                              background: sym.bg,
+                              borderColor: 'rgba(255,255,255,0.16)',
+                            }}
+                          >
+                            <span className="sym-glyph">{sym.glyph}</span>
+                            <span className="sym-label" style={{ color: sym.color }}>
+                              {sym.label}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="reel-column locked-col">
+                        {col.map((sym, rIdx) => {
+                          const isWinCell = !spinning && winningCellSet.has(`${cIdx}-${rIdx}`);
+                          return (
+                            <div
+                              key={rIdx}
+                              className={`reel-cell ${isWinCell ? 'win-glow' : ''} ${
+                                sym.isJackpot ? 'jp-sym' : ''
+                              }`}
+                              style={{
+                                height: `${cellHeight}px`,
+                                background: sym.bg,
+                                borderColor: isWinCell ? '#ffd700' : 'rgba(255,255,255,0.14)',
+                              }}
+                            >
+                              <span className="sym-glyph">{sym.glyph}</span>
+                              <span className="sym-label" style={{ color: sym.color }}>
+                                {sym.label}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
-            </svg>
-          )}
-
-          {banner && (
-            <div className={`slot-win-banner tone-${banner.tone}`}>
-              <span>{banner.title}</span>
-              {banner.amount > 0 && <strong>+{formatMoney(banner.amount)}</strong>}
             </div>
-          )}
+
+            {/* Neon SVG Winning Payline Beams */}
+            {!spinning && lastOutcome && lastOutcome.winningLines.length > 0 && (
+              <svg
+                className="paylines-svg"
+                viewBox={`0 0 ${machine.reels * 100} ${machine.rows * 100}`}
+                preserveAspectRatio="none"
+              >
+                {lastOutcome.winningLines.slice(0, 16).map((wl, i) => {
+                  const pts = wl.path
+                    .map((rowIdx, reelIdx) => `${reelIdx * 100 + 50},${rowIdx * 100 + 50}`)
+                    .join(' ');
+                  return (
+                    <polyline
+                      key={wl.lineIndex}
+                      points={pts}
+                      fill="none"
+                      stroke={PAYLINE_COLORS[i % PAYLINE_COLORS.length]}
+                      strokeWidth="6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      opacity="0.9"
+                    />
+                  );
+                })}
+              </svg>
+            )}
+
+            {banner && (
+              <div className={`slot-win-banner tone-${banner.tone}`}>
+                <span>{banner.title}</span>
+                {banner.amount > 0 && <strong>+{formatMoney(banner.amount)}</strong>}
+              </div>
+            )}
+          </div>
+
+          {/* Physical Pull Lever Arm on Right Side of Cabinet */}
+          <button
+            type="button"
+            className={`slot-pull-lever ${leverPulled ? 'pulled' : ''}`}
+            disabled={spinning || activeBonusBet !== null}
+            onClick={handleSpin}
+            aria-label="Pull slot machine lever to spin"
+            title="PULL LEVER TO SPIN!"
+          >
+            <div className="lever-mount" />
+            <div className="lever-arm">
+              <div className="lever-knob">PULL</div>
+            </div>
+          </button>
         </div>
 
-        {/* Winning Lines Readout */}
+        {/* Winning Lines Telemetry */}
         <div className="slot-telemetry-row">
           <div>
             <span>BANKROLL</span>
@@ -334,7 +486,9 @@ export const SlotMachineModal: React.FC<SlotMachineModalProps> = ({
           <div>
             <span>LAST WIN</span>
             <strong className="green-txt">
-              {lastOutcome ? formatMoney(lastOutcome.totalPayout) : '$0'}
+              {lastOutcome
+                ? formatMoney(Math.floor(lastOutcome.totalPayout * floorDef.payoutMultiplier))
+                : '$0'}
             </strong>
           </div>
           <div>
@@ -457,12 +611,12 @@ export const SlotMachineModal: React.FC<SlotMachineModalProps> = ({
               disabled={spinning || activeBonusBet !== null}
               onClick={handleSpin}
             >
-              {spinning ? 'SPINNING...' : 'SPIN REELS'}
+              {spinning ? 'REELS SPINNING FAST...' : '🎰 SPIN REELS'}
             </button>
           </div>
         </div>
 
-        {/* Collapsible Paytable & Machine Specs */}
+        {/* Collapsible Paytable */}
         {showPaytable && (
           <div className="paytable-drawer">
             <div className="paytable-head">

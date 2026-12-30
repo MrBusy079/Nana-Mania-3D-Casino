@@ -39,6 +39,76 @@ export interface JackpotPool {
   superNana: number;
 }
 
+export interface CasinoFloorDef {
+  floor: number; // 1..20
+  name: string;
+  eraTag: string;
+  subtitle: string;
+  payoutMultiplier: number; // scales jackpots/bonuses/stakes on upper floors
+  minLevelReq: number;
+  minWageredReq: number;
+  minWinsReq: number; // total hands + spins won or milestone credits won
+  promotionBonus: number;
+  carpetPrimary: string;
+  carpetAccent: string;
+  neonPrimary: string;
+  neonSecondary: string;
+  ambientHex: string;
+}
+
+export interface LobbyNpcDef {
+  id: string;
+  name: string;
+  role: string;
+  avatarEmoji: string;
+  outfitColor: string;
+  accentColor: string;
+  hairColor: string;
+  skinTone: string;
+  lines: string[];
+  homePos: [number, number];
+}
+
+export interface PitBossDef {
+  id: string;
+  name: string;
+  nickname: string;
+  avatarEmoji: string;
+  taunt: string;
+  threatEffect: 'shoe_shuffle' | 'bet_squeeze' | 'cooler_switch' | 'heat_audit';
+  threatLabel: string;
+}
+
+export interface DealerDef {
+  tableType: TableGameType;
+  name: string;
+  title: string;
+  avatarEmoji: string;
+  greetings: string[];
+  winQuips: string[];
+  loseQuips: string[];
+}
+
+export interface CelebrationPayload {
+  id: string;
+  kind: 'jackpot' | 'bonus_board' | 'random_bonus' | 'floor_unlock' | 'drawing_win' | 'mega_win';
+  badge: string;
+  title: string;
+  subtitle: string;
+  amount: number;
+  bonusComps?: number;
+}
+
+export interface QueuedRandomBonus {
+  id: string;
+  kind: 'mystery_drop' | 'confetti_vault' | 'nana_spotlight' | 'vip_envelope';
+  title: string;
+  subtitle: string;
+  amount: number;
+  comps: number;
+  tickets: number;
+}
+
 export interface SlotSymbolDef {
   id: string;
   label: string;
@@ -141,6 +211,7 @@ export interface CardTierDef {
   dailyReload: number;
   drawingWeightBonus: number;
   maxBetMultiplier: number;
+  pitBossResistance: number; // 0..1 chance/reduction of pit boss disruption
   perksSummary: string[];
 }
 
@@ -188,6 +259,8 @@ export interface PlayerStats {
   gamesPlayedSet: string[];
   winStreak: number;
   bestWinStreak: number;
+  npcTalks: number;
+  pitBossesOutsmarted: number;
 }
 
 export interface CasinoSettings {
@@ -205,6 +278,11 @@ export interface PlayerSaveState {
   totalWagered: number;
   xp: number;
   level: number;
+  currentFloor: number; // 1..20 currently visiting
+  highestUnlockedFloor: number; // 1..20 earned so far (can always revisit 1..highest, never skip!)
+  hotGameId: string | null; // Tipped by lobby strangers!
+  hotGameSpinsLeft: number;
+  npcCooldowns: Record<string, number>; // timestamp ms
   compPoints: number;
   lifetimeCompPoints: number;
   cashbackPool: number;
@@ -237,6 +315,8 @@ export type ActiveInteraction =
   | { kind: 'none' }
   | { kind: 'slot'; machineId: string }
   | { kind: 'table'; tableId: string }
+  | { kind: 'npc'; npcId: string }
+  | { kind: 'elevator' }
   | { kind: 'character' }
   | { kind: 'card' }
   | { kind: 'boards' }

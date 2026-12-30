@@ -153,10 +153,11 @@ export function spinSlotMachine(
   betPerLine: number,
   jackpots: JackpotPool,
   currentBonusCharge: number,
-  ownedPerks: string[]
+  ownedPerks: string[],
+  isHotMachine = false
 ): SlotSpinOutcome {
-  const hasLuckyCharm = ownedPerks.includes('lucky_clover');
-  const hasJackpotMagnet = ownedPerks.includes('jackpot_magnet');
+  const hasLuckyCharm = ownedPerks.includes('lucky_clover') || isHotMachine;
+  const hasJackpotMagnet = ownedPerks.includes('jackpot_magnet') || isHotMachine;
   const totalBet = activeLines * betPerLine;
 
   // Build reel grid [reel][row]
